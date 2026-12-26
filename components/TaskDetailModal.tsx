@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
-  X, Plus, Trash2, Sparkles, Loader2, Link2, Bell,
+  X, Plus, Trash2, Loader2, Link2, Bell,
   Flag, Clock, Calendar, BarChart3, Timer, FileText,
   ChevronDown, Check, Target
 } from 'lucide-react';
+import { SmartWandIcon } from './ui/CoachIcons';
 import { useUpdateTask, useDeleteTask } from '../lib/hooks';
 import { useAppContext } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
@@ -369,7 +370,7 @@ export function TaskDetailModal({ task, onClose, onUpdated, onStartPomodoro }: P
                   >
                     {isGeneratingSubtasks
                       ? <><Loader2 size={14} className="animate-spin" /> جاري التوليد...</>
-                      : <><Sparkles size={14} /> توليد بالذكاء الاصطناعي</>
+                      : <><SmartWandIcon size={15} /> توليد بالذكاء الاصطناعي</>
                     }
                   </button>
                 </div>

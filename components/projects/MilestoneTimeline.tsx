@@ -20,7 +20,7 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
   onDeleteMilestone,
   readOnly = false
 }) => {
-  const { language } = useAppContext();
+  const { language, requestConfirm } = useAppContext();
   const isAr = language === 'ar';
   const [expandedMilestones, setExpandedMilestones] = useState<Record<number, boolean>>({ 0: true });
 
@@ -87,9 +87,16 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
                 <div className="flex items-center gap-1">
                   {!readOnly && onDeleteMilestone && (
                     <button 
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        if (confirm(isAr ? "هل أنت متأكد من حذف هذه المرحلة؟" : "Are you sure you want to delete this milestone?")) {
+                        const ok = await requestConfirm({
+                          title: isAr ? 'حذف المرحلة' : 'Delete milestone',
+                          message: isAr ? 'هل أنت متأكد من حذف هذه المرحلة؟' : 'Are you sure you want to delete this milestone?',
+                          confirmText: isAr ? 'حذف' : 'Delete',
+                          cancelText: isAr ? 'إلغاء' : 'Cancel',
+                          danger: true,
+                        });
+                        if (ok) {
                           onDeleteMilestone(mIdx);
                         }
                       }}

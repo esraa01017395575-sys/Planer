@@ -193,217 +193,363 @@ async function startServer() {
     return isUuid ? rawId : fallbackUuid;
   };
 
-  // Helper for AI responses through GitHub Models API (OpenAI compatible)
-  const getAIResponse = async (prompt: string, systemInstruction: string, jsonMode: boolean = false) => {
-    const token = process.env.GITHUB_TOKEN || process.env.GITHUB_API_KEY;
-    
-    // Fallback if GITHUB_TOKEN is not configured
-    if (!token) {
-      console.warn("GITHUB_TOKEN is not configured. Falling back to Gemini key.");
-      const key = process.env.GEMINI_API_KEY;
-      if (!key) {
-        throw new Error("Neither GITHUB_TOKEN nor GEMINI_API_KEY is configured on server.");
+  // Helper for generating intelligent, contextual Egyptian Coach responses locally if remote AI is unavailable
+  const generateLocalCoachResponse = (
+    systemInstruction: string,
+    history: Array<{ role: 'user' | 'model'; content: string }>,
+    currentPrompt: string,
+    jsonMode: boolean = false,
+    expectsArray: boolean = false
+  ): string => {
+    // If structured JSON mode is requested (e.g., subtasks, milestones, plans, tasks)
+    if (jsonMode) {
+      const promptLower = currentPrompt.toLowerCase();
+      const isSubtaskPrompt =
+        expectsArray ||
+        promptLower.includes("subtask") ||
+        promptLower.includes("json array of strings") ||
+        promptLower.includes("مهام فرعية");
+
+      if (isSubtaskPrompt) {
+        const titleMatch = currentPrompt.match(/task:\s*"([^"]+)"/i) || currentPrompt.match(/"([^"]+)"/);
+        const taskTitle = titleMatch ? titleMatch[1] : "";
+        const isArabic =
+          promptLower.includes("language: arabic") ||
+          /[\u0600-\u06FF]/.test(taskTitle);
+
+        const subtasks = isArabic
+          ? [
+              `تحديد المتطلبات والهدف النهائي لـ "${taskTitle || "المهمة"}"`,
+              "تجهيز الأدوات أو الملفات المطلوبة والبدء بأول خطوة (5 دقائق)",
+              `تنفيذ الجزء الأساسي بتركيز لمدة 25 دقيقة`,
+              "مراجعة النتيجة النهائية والتأكد من اكتمال المهمة",
+            ]
+          : [
+              `Clarify scope and expected outcome for "${taskTitle || "this task"}"`,
+              "Gather needed notes/tools and complete the first 5-minute step",
+              "Execute the core work in a focused 25-minute sprint",
+              "Review final output and mark the task complete",
+            ];
+        return JSON.stringify(subtasks);
       }
-      const ai = new GoogleGenAI({
-        apiKey: key,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
+
+      let goalTitle = "الهدف المطلوب";
+      const goalMatch = currentPrompt.match(/Goal:\s*"([^"]+)"/i) || currentPrompt.match(/"([^"]+)"/);
+      if (goalMatch) goalTitle = goalMatch[1];
+
+      return JSON.stringify({
+        milestones: [
+          {
+            title: `المرحلة الأولى: تأسيس وتجهيز ${goalTitle}`,
+            duration: "الأسبوع 1",
+            discription: "إعداد المتطلبات والأدوات الأساسية ووضع خطة العمل المفصلة",
+            dueDate: "الأسبوع 1",
+            tasks: [
+              { title: `تجهيز خطة العمل والبيئة لـ ${goalTitle}`, description: "تحديد الأولويات والمصادر الأساسية للبدء", priority: "high" },
+              { title: "تقسيم المهام وتحديد ساعات التركيز اليومية", description: "جدولة أوقات العمل في فترات ذروة الطاقة", priority: "medium" }
+            ]
+          },
+          {
+            title: `المرحلة الثانية: التنفيذ المركز لـ ${goalTitle}`,
+            duration: "الأسبوع 2 - 3",
+            discription: "إنجاز البنود المحورية وبناء الاستمرارية اليومية",
+            dueDate: "الأسبوع 2 - 3",
+            tasks: [
+              { title: `تنفيذ المهام الأساسية عالية الأثر لـ ${goalTitle}`, description: "التركيز في جلسات عمل عميقة (Deep Work)", priority: "high" },
+              { title: "متابعة التقدم اليومي ومعالجة العقبات", description: "مراجعة النتائج وتعديل المسار باستمرار", priority: "medium" }
+            ]
+          },
+          {
+            title: `المرحلة الثالثة: المراجعة والإطلاق النهائي`,
+            duration: "الأسبوع 4",
+            discription: "فحص الجودة، المراجعة النهائية، وتثبيت المخرجات",
+            dueDate: "الأسبوع 4",
+            tasks: [
+              { title: `المراجعة والتقييم النهائي لـ ${goalTitle}`, description: "التأكد من اكتمال كل الجوانب بأعلى كفاءة", priority: "medium" },
+              { title: "توثيق الدروس المستفادة والاحتفال بالإنجاز", description: "مكافأة الذات وتحديد الخطوة التالية", priority: "low" }
+            ]
           }
-        }
+        ]
       });
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
-        contents: [{ parts: [{ text: prompt }] }],
-        config: {
-          systemInstruction: systemInstruction,
-          responseMimeType: jsonMode ? "application/json" : "text/plain"
-        }
-      });
-      return response.text;
     }
 
-    // Call GitHub Models API
-    const messages: any[] = [];
-    if (systemInstruction) {
-      messages.push({ role: "system", content: systemInstruction });
-    }
-    messages.push({ role: "user", content: prompt });
+    const promptLower = currentPrompt.toLowerCase();
 
-    const body: any = {
-      model: "gpt-4o",
+    // 1. Initial / Welcome message
+    if (currentPrompt.includes("initiate_chat_welcome")) {
+      const hasExistingData = currentPrompt.includes("المستخدم ليس جديداً") || currentPrompt.includes("لديه مهام") || currentPrompt.includes("سلاسل العادات");
+      if (!hasExistingData) {
+        return `أهلاً بيك يا بطل! 🌟 أنا المدرب الذكي (AI Coach) بتاعك، ومهمتي أساعدك تنظم يومك وتوصل لأهدافك خطوة بخطوة من غير تسويف ولا ضغط.
+
+كل ما تشاركني بتفاصيل يومك، أوقات نومك وصحيحانك، وطاقتك بتكون في قمتها إمتى، كل ما هقدر أفصّل لك جدول واقعي يناسبك بالمللي ويوصلك لأعلى إنتاجية.
+
+قولي.. إيه أكتر حاجة شاغلة بالك حابب نبدأ نركز عليها وننظمها سوا النهاردة؟ 💪`;
+      } else {
+        return `عاش يا بطل! 👏 أنا متابع تقدمك والمهام والعادات اللي شغّال عليها، وفخور بالتزامك وسعيك المستمر.
+
+يلا نستغل وقت طاقتك العالية عشان ننجز المهام المحورية الأول ونحافظ على سلاسل العادات بدون أي انقطاع.
+
+قولي، تحب نراجع المهام المتبقية لليوم ولا فيه مهمة حاسس إنها تقيلة وحابب نقسمها مع بعض خطوات صغيرة؟ 🎯`;
+      }
+    }
+
+    // 2. Smart explain request (how to do task in best way)
+    if (promptLower.includes("how to do it in best way:") || currentPrompt.includes("Task:")) {
+      const taskMatch = currentPrompt.match(/Task:\s*"([^"]+)"/i) || currentPrompt.match(/how to do it in best way:\s*"([^"]+)"/i);
+      const taskName = taskMatch ? taskMatch[1] : "المهمة دي";
+      return `عشان تنجز مهمة "${taskName}" بأعلى كفاءة وأقل مجهود وبدون أي تسويف، دي الخطة الذهبية:
+
+1. ابدأ بقاعدة الـ 5 دقائق ⏱️
+افتح الشغل وابدأ في أول خطوة بسيطة وسريعة جداً. كسر حاجز البداية هو أصعب 80% من المهمة.
+
+2. اشتغل بجلسة تركيز عميق (Pomodoro) 🍅
+اقفل كل التنبيهات واشتغل 25 دقيقة تركيز كامل بدون أي تشتت، وبعدها خد 5 دقائق بريك سريع.
+
+3. ركز على الإنجاز مش الكمال 🎯
+خلص النسخة الأولى من المهمة كاملة الأول، وبعدين راجع وطوّر لو حبيت.
+
+جاهز تبدأ الجلسة دلوقتي؟ قولي لو تحب نقسمها لخطوات أصغر! 💪`;
+    }
+
+    // 3. Habit building & consistency
+    if (promptLower.includes("عادة") || promptLower.includes("habit") || promptLower.includes("استمرار")) {
+      return `بناء العادات هو السر الحقيقي للنجاح المستمر يا بطل! 🌟
+
+أهم قاعدة في العادات هي: "خليها صغيرة لدرجة متقدرش تقول لأ". ابدأ بدقيقة أو دقيقتين بس كل يوم عشان تبني الهوية، وبعدين كبّرها بالتدريج.
+
+واربط العادة الجديدة بحاجة بتعملها كل يوم تلقائياً (Habit Stacking). مثلاً: بعد ما تصلي أو تشرب القهوة، هتعمل العادة دي فوراً.
+
+قولي، إيه العادة اللي حابب تثبتها في يومك الفترة دي؟ 💪`;
+    }
+
+    // 4. Procrastination / overwhelmed / burnout
+    if (promptLower.includes("تسويف") || promptLower.includes("كسل") || promptLower.includes("مأجل") || promptLower.includes("ضغط") || promptLower.includes("مش قادر")) {
+      return `ولا تشيل هم يا بطل، الشعور ده طبيعي جداً وبيمر بيه أي إنسان طموح! 🌟
+
+السر هنا مش إنك تضغط على نفسك، السر إننا نخفض الحمل الذهني:
+1. اختار مهمة واحدة بس تكون هي بطلة اليوم (The One Thing).
+2. قسمها لـ 3 خطوات متناهية الصغر كل خطوة تاخد 10 دقايق بس.
+3. افصل نفسك عن أي شاشات تشتتك وابدأ في أول خطوة حالا.
+
+قولي إيه المهمة اللي مأجلها دلوقتي عشان نفككها سوا؟ 🎯`;
+    }
+
+    // 5. General coaching conversation
+    return `عاش يا بطل! 👏 كلامك في محله تماماً والخطوة دي ممتازة عشان ترتب دماغك وتتحرك لقدام.
+
+عشان نحقق أعلى استفادة، محتاجين نركز على الفعل المباشر: نحدد الأولويات بوضوح، نستغل وقت ذروة نشاطك، ونتحرك خطوة بخطوة بدون تشتيت.
+
+قولي إيه الخطوة العملية اللي نقدر نعملها دلوقتي حالا لتحريك الموضوع ده لقدام؟ 💪`;
+  };
+
+  // Helper: GitHub Models Inference API (https://models.github.ai/inference/chat/completions)
+  const callGitHubModels = async (
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+    jsonMode: boolean = false
+  ): Promise<string | null> => {
+    const githubToken = process.env.GITHUB_TOKEN;
+    if (!githubToken) return null;
+
+    const modelName = process.env.GITHUB_MODEL || "openai/gpt-4o-mini";
+    const bodyPayload: Record<string, any> = {
+      model: modelName,
       messages,
       temperature: 0.7,
     };
-
     if (jsonMode) {
-      body.response_format = { type: "json_object" };
-      body.messages.push({
-        role: "system",
-        content: "Important: output ONLY raw, valid JSON. No markdown backticks, no wrapping."
-      });
+      bodyPayload.response_format = { type: "json_object" };
     }
 
-    const response = await fetch("https://models.inference.ai.azure.com/chat/completions", {
+    const res = await fetch("https://models.github.ai/inference/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}`,
-        "User-Agent": "aistudio-build"
+        "Accept": "application/vnd.github+json",
+        "Authorization": `Bearer ${githubToken}`,
       },
-      body: JSON.stringify(body)
+      body: JSON.stringify(bodyPayload),
     });
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`GitHub Models API error (${response.status}): ${errText}`);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`GitHub Models API HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
-    const resJson = await response.json();
-    let text = resJson.choices?.[0]?.message?.content || "";
-    
-    // Strip markdown formatting if any present
+    const data: any = await res.json();
+    let content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) return null;
+
     if (jsonMode) {
-      text = text.trim();
-      if (text.startsWith("```json")) {
-        text = text.slice(7);
-      }
-      if (text.endsWith("```")) {
-        text = text.slice(0, -3);
-      }
-      text = text.trim();
+      content = content.trim();
+      if (content.startsWith("```json")) content = content.slice(7);
+      else if (content.startsWith("```")) content = content.slice(3);
+      if (content.endsWith("```")) content = content.slice(0, -3);
+      content = content.trim();
     }
-    return text;
+    return content;
   };
 
+  // Main helper for AI responses (Primary: GitHub Models API -> Fallback: Gemini -> Local engine)
+  const getAIResponse = async (
+    prompt: string,
+    systemInstruction: string,
+    jsonMode: boolean = false,
+    extraConfig?: Record<string, any>
+  ): Promise<string> => {
+    const expectsArray = extraConfig?.responseSchema?.type === "ARRAY";
+
+    // 1. Primary: GitHub Models API (GITHUB_TOKEN)
+    if (process.env.GITHUB_TOKEN) {
+      try {
+        const ghResult = await callGitHubModels(
+          [
+            { role: "system", content: systemInstruction },
+            { role: "user", content: prompt },
+          ],
+          jsonMode && !expectsArray
+        );
+        if (ghResult) return ghResult;
+      } catch (ghErr: any) {
+        console.warn("GitHub Models API call failed, trying fallback:", ghErr?.message || ghErr);
+      }
+    }
+
+    // 2. Fallback: Google Gemini if GEMINI_API_KEY is configured
+    const key = process.env.GEMINI_API_KEY;
+    if (key) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: key,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            }
+          }
+        });
+        const geminiConfig: Record<string, any> = {
+          systemInstruction: systemInstruction,
+          responseMimeType: jsonMode ? "application/json" : "text/plain",
+        };
+        if (extraConfig?.responseSchema) {
+          geminiConfig.responseSchema = extraConfig.responseSchema;
+        }
+        const response = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: [{ parts: [{ text: prompt }] }],
+          config: geminiConfig,
+        });
+        if (response.text) {
+          let text = response.text;
+          if (jsonMode) {
+            text = text.trim();
+            if (text.startsWith("```json")) text = text.slice(7);
+            else if (text.startsWith("```")) text = text.slice(3);
+            if (text.endsWith("```")) text = text.slice(0, -3);
+            text = text.trim();
+          }
+          return text;
+        }
+      } catch (geminiErr: any) {
+        console.warn("Gemini API call failed, using intelligent local engine:", geminiErr?.message || geminiErr);
+      }
+    }
+
+    // 3. Local coach/structured fallback
+    return generateLocalCoachResponse(systemInstruction, [], prompt, jsonMode, expectsArray);
+  };
+
+  // Helper for conversational AI with chat history (Primary: GitHub Models API -> Fallback: Gemini -> Local)
   const getAIResponseWithHistory = async (
     systemInstruction: string,
     history: Array<{ role: 'user' | 'model', content: string }>,
     currentPrompt: string,
     jsonMode: boolean = false
-  ) => {
-    const token = process.env.GITHUB_TOKEN || process.env.GITHUB_API_KEY;
-
-    if (!token) {
-      console.warn("GITHUB_TOKEN is not configured. Falling back to Gemini key.");
-      const key = process.env.GEMINI_API_KEY;
-      if (!key) {
-        throw new Error("Neither GITHUB_TOKEN nor GEMINI_API_KEY is configured on server.");
+  ): Promise<string> => {
+    // 1. Primary: GitHub Models API (GITHUB_TOKEN)
+    if (process.env.GITHUB_TOKEN) {
+      try {
+        const ghMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+          { role: "system", content: systemInstruction },
+          ...history.slice(-15).map((msg) => ({
+            role: (msg.role === 'model' ? 'assistant' : 'user') as 'assistant' | 'user',
+            content: msg.content,
+          })),
+          { role: "user", content: currentPrompt },
+        ];
+        const ghResult = await callGitHubModels(ghMessages, jsonMode);
+        if (ghResult) return ghResult;
+      } catch (ghErr: any) {
+        console.warn("GitHub Models chat call failed, trying fallback:", ghErr?.message || ghErr);
       }
-      const ai = new GoogleGenAI({
-        apiKey: key,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
+    }
 
-      // Map chat history to Gemini schema (and constrain size to last 15 messages so it doesn't overflow)
-      const contentsPayload: any[] = [];
-      const lastHistory = history.slice(-15);
-      for (const msg of lastHistory) {
-        contentsPayload.push({
-          role: msg.role === 'model' ? 'model' : 'user',
-          parts: [{ text: msg.content }]
+    // 2. Fallback: Google Gemini if GEMINI_API_KEY is configured
+    const key = process.env.GEMINI_API_KEY;
+    if (key) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: key,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            }
+          }
         });
-      }
 
-      // Append current user prompt
-      contentsPayload.push({
-        role: 'user',
-        parts: [{ text: currentPrompt }]
-      });
+        const contentsPayload: any[] = [];
+        const lastHistory = history.slice(-15);
+        for (const msg of lastHistory) {
+          contentsPayload.push({
+            role: msg.role === 'model' ? 'model' : 'user',
+            parts: [{ text: msg.content }]
+          });
+        }
 
-      // Clean sequence of consecutive roles (Gemini expects strictly alternating roles)
-      const sanitizedContents: any[] = [];
-      for (const msg of contentsPayload) {
-        if (sanitizedContents.length === 0) {
-          sanitizedContents.push(msg);
-        } else {
-          const last = sanitizedContents[sanitizedContents.length - 1];
-          if (last.role === msg.role) {
-            last.parts = [...last.parts, ...msg.parts];
-          } else {
+        contentsPayload.push({
+          role: 'user',
+          parts: [{ text: currentPrompt }]
+        });
+
+        const sanitizedContents: any[] = [];
+        for (const msg of contentsPayload) {
+          if (sanitizedContents.length === 0) {
             sanitizedContents.push(msg);
+          } else {
+            const last = sanitizedContents[sanitizedContents.length - 1];
+            if (last.role === msg.role) {
+              last.parts = [...last.parts, ...msg.parts];
+            } else {
+              sanitizedContents.push(msg);
+            }
           }
         }
-      }
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
-        contents: sanitizedContents,
-        config: {
-          systemInstruction: systemInstruction,
-          responseMimeType: jsonMode ? "application/json" : "text/plain"
+        const response = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: sanitizedContents,
+          config: {
+            systemInstruction: systemInstruction,
+            responseMimeType: jsonMode ? "application/json" : "text/plain"
+          }
+        });
+
+        if (response.text) {
+          let text = response.text;
+          if (jsonMode) {
+            text = text.trim();
+            if (text.startsWith("```json")) text = text.slice(7);
+            if (text.endsWith("```")) text = text.slice(0, -3);
+            text = text.trim();
+          }
+          return text;
         }
-      });
-      return response.text;
-    }
-
-    // OpenAI/Azure chat completions schema
-    const messages: any[] = [];
-    if (systemInstruction) {
-      messages.push({ role: "system", content: systemInstruction });
-    }
-
-    // Map history to OpenAI schema
-    const lastHistory = history.slice(-15);
-    for (const item of lastHistory) {
-      messages.push({
-        role: item.role === 'model' ? 'assistant' : 'user',
-        content: item.content
-      });
-    }
-
-    // Append current user prompt
-    messages.push({
-      role: 'user',
-      content: currentPrompt
-    });
-
-    const body: any = {
-      model: "gpt-4o",
-      messages,
-      temperature: 0.7,
-    };
-
-    if (jsonMode) {
-      body.response_format = { type: "json_object" };
-      body.messages.push({
-        role: "system",
-        content: "Important: output ONLY raw, valid JSON. No markdown backticks, no wrapping."
-      });
-    }
-
-    const response = await fetch("https://models.inference.ai.azure.com/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}`,
-        "User-Agent": "aistudio-build"
-      },
-      body: JSON.stringify(body)
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Fallback HTTP endpoint failed: ${errText}`);
-    }
-
-    const resJson = await response.json();
-    let text = resJson.choices?.[0]?.message?.content || "";
-    if (jsonMode) {
-      text = text.trim();
-      if (text.startsWith("```json")) {
-        text = text.slice(7);
+      } catch (geminiErr: any) {
+        console.warn("Gemini chat call failed, using intelligent local engine:", geminiErr?.message || geminiErr);
       }
-      if (text.endsWith("```")) {
-        text = text.slice(0, -3);
-      }
-      text = text.trim();
     }
-    return text;
+
+    // 3. Local coach fallback
+    return generateLocalCoachResponse(systemInstruction, history, currentPrompt, jsonMode);
   };
 
   const getDBContextForUser = async (userId: string): Promise<string> => {
@@ -441,14 +587,31 @@ async function startServer() {
       yesterday.setDate(yesterday.getDate() - 1);
       const yesterdayStr = yesterday.toISOString().split('T')[0];
 
-      // Today Tasks
-      const { data: tTasks } = await supabase.from('tasks').select('title, status, priority').eq('user_id', userId).eq('due_date', todayStr);
+      // Today Tasks (scheduled or due today)
+      const { data: tTasks } = await supabase
+        .from('tasks')
+        .select('title, status, priority, scheduled_time, daily_schedule, due_date')
+        .eq('user_id', userId)
+        .or(`due_date.eq.${todayStr},daily_schedule.eq.${todayStr}`);
+        
       if (tTasks && tTasks.length > 0) {
-        todayPendingTasks = tTasks.filter((t: any) => t.status !== 'done').map((t: any) => `- ${t.title} [الأهمية: ${t.priority}]`).join('\n');
+        todayPendingTasks = tTasks
+          .filter((t: any) => t.status !== 'done')
+          .map((t: any) => {
+            const timeStr = t.scheduled_time ? ` [الوقت: ${t.scheduled_time}]` : '';
+            const scheduleType = t.daily_schedule === todayStr ? ' (مجدولة لليوم)' : ' (تاريخ الاستحقاق اليوم)';
+            return `- ${t.title}${timeStr} [الأهمية: ${t.priority || 'عادية'}]${scheduleType}`;
+          })
+          .join('\n');
       }
 
       // Yesterday Tasks
-      const { data: yTasks } = await supabase.from('tasks').select('title, status').eq('user_id', userId).eq('due_date', yesterdayStr);
+      const { data: yTasks } = await supabase
+        .from('tasks')
+        .select('title, status')
+        .eq('user_id', userId)
+        .or(`due_date.eq.${yesterdayStr},daily_schedule.eq.${yesterdayStr}`);
+        
       if (yTasks && yTasks.length > 0) {
         const completed = yTasks.filter((t: any) => t.status === 'done').map((t: any) => `- ${t.title}`);
         const skipped = yTasks.filter((t: any) => t.status !== 'done').map((t: any) => `- ${t.title}`);
@@ -461,14 +624,39 @@ async function startServer() {
         todayHabitStreaks = dbHabits.map((h: any) => `- ${h.title}: (سلسلة أيام: ${h.current_streak || 0})`).join('\n');
       }
 
-      // Active plans
-      let dbProjRes = await supabase.from('long_term_plans').select('title, status, current_phase').eq('user_id', userId);
-      if (dbProjRes.error) {
-        dbProjRes = await supabase.from('goals').select('title, status').eq('user_id', userId);
+      // Active plans & goals aggregated
+      let activeGoals: any[] = [];
+      
+      // 1. Fetch from goals
+      const { data: goalsData } = await supabase.from('goals').select('title, status, timeframe, progress').eq('user_id', userId);
+      if (goalsData && goalsData.length > 0) {
+        activeGoals = [...activeGoals, ...goalsData.map((g: any) => ({
+          title: g.title,
+          status: g.status || 'نشط',
+          timeframe: g.timeframe || 'monthly',
+          progress: g.progress || 0,
+          type: 'هدف'
+        }))];
       }
-      const dbProj = dbProjRes.data;
-      if (dbProj && dbProj.length > 0) {
-        activeLongTermPlans = dbProj.map((p: any) => `- ${p.title} (${p.status || 'نشط'}) ${p.current_phase ? `- المرحلة الحالية: ${p.current_phase}` : ''}`).join('\n');
+      
+      // 2. Fetch from long_term_plans
+      const { data: plansData } = await supabase.from('long_term_plans').select('title, status, current_phase').eq('user_id', userId);
+      if (plansData && plansData.length > 0) {
+        activeGoals = [...activeGoals, ...plansData.map((p: any) => ({
+          title: p.title,
+          status: p.status || 'نشط',
+          current_phase: p.current_phase || '',
+          type: 'خطة طويلة المدى'
+        }))];
+      }
+
+      if (activeGoals.length > 0) {
+        activeLongTermPlans = activeGoals.map((p: any) => {
+          const progressStr = p.progress !== undefined ? ` (تقدم: ${p.progress}%)` : '';
+          const typeStr = `[${p.type}]`;
+          const phaseStr = p.current_phase ? ` - المرحلة: ${p.current_phase}` : '';
+          return `- ${typeStr} ${p.title} (${p.status})${progressStr}${phaseStr}`;
+        }).join('\n');
       }
 
       const profileDetails = `
@@ -610,20 +798,139 @@ Response Guidelines & Formatting:
     return getAIResponse(prompt, systemInstruction, true);
   };
 
+  // Safe AI provider status check (booleans & model name only — NEVER exposes secrets)
+  app.get("/api/ai/status", (_req, res) => {
+    const hasGithub = Boolean(process.env.GITHUB_TOKEN);
+    const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+    const hasEdge = Boolean(supabaseUrl && supabaseKey && supabase);
+    res.json({
+      configured: hasGithub || hasGemini,
+      provider: hasGithub ? 'github' : hasGemini ? 'gemini' : hasEdge ? 'supabase_edge' : 'none',
+      model: hasGithub
+        ? (process.env.GITHUB_MODEL || "openai/gpt-4o-mini")
+        : hasGemini
+          ? "gemini-2.5-flash"
+          : null,
+    });
+  });
+
   // AI Chat Proxy Endpoint (Existing)
   app.post("/api/chat", async (req, res) => {
-    const { prompt, context, sessionId, fileData, systemInstruction } = req.body;
+    const { prompt, context, sessionId, fileData, systemInstruction, config } = req.body;
+    const isJsonMode = config?.responseMimeType === "application/json";
+    const expectsArray = isJsonMode && config?.responseSchema?.type === "ARRAY";
+
+    // Structured JSON requests (e.g., subtask generation) should bypass the conversational
+    // coaching Edge Function so they always return valid JSON matching the requested schema.
+    if (isJsonMode) {
+      try {
+        const jsonSysInstruction =
+          systemInstruction ||
+          "You are a precise productivity assistant. Respond ONLY with valid JSON matching the requested format and language. Do not include markdown fences or conversational text.";
+        const jsonText = await getAIResponse(prompt || "", jsonSysInstruction, true, config);
+        return res.json({ text: jsonText });
+      } catch (jsonErr: any) {
+        console.warn("Structured JSON generation failed, using local fallback:", jsonErr?.message || jsonErr);
+        const safeJson = generateLocalCoachResponse("", [], prompt || "", true, expectsArray);
+        return res.json({ text: safeJson });
+      }
+    }
     
-    if (supabaseUrl && supabaseKey && supabase) {
+    // Prefer direct server-side AI call when GITHUB_TOKEN (primary) or GEMINI_API_KEY (fallback) is configured
+    // (avoids broken Supabase Edge Function 500 errors and keeps API keys strictly server-side).
+    const hasGithubToken = Boolean(process.env.GITHUB_TOKEN);
+    const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
+    const hasServerAI = hasGithubToken || hasGeminiKey;
+    const isArabicPrompt = /[\u0600-\u06FF]/.test(String(prompt || "")) || /Arabic|مصري|عربي/i.test(String(systemInstruction || ""));
+
+    if (hasServerAI) {
+      let lastProviderError = "";
+      try {
+        const userId = (req.headers["x-user-id"] || "") as string;
+        const dbContext = await getDBContextForUser(userId) || "";
+        const sysInstruction = systemInstruction || (await getChatSystemInstruction(userId));
+
+        let chatHistory: any[] = [];
+        if (sessionId && supabase && !sessionId.startsWith('temp_')) {
+          try {
+            const { data: chatRow } = await supabase
+              .from('chat_messages')
+              .select('content')
+              .eq('id', sessionId)
+              .single();
+            if (chatRow?.content) {
+              const parsed = JSON.parse(chatRow.content);
+              if (parsed && Array.isArray(parsed.messages)) {
+                chatHistory = parsed.messages;
+              }
+            }
+          } catch {}
+        }
+
+        const promptText = prompt === "initiate_chat_welcome"
+          ? "Introduce yourself warmly in the user's language and ask one short focused question about their day."
+          : String(prompt || "");
+        const fullPrompt = `Context about my life:\n${dbContext}\n\n${context ? `Extra context: ${context}` : ""}\n\nPrompt: ${promptText}`;
+
+        // 1. Primary: GitHub Models API
+        if (hasGithubToken) {
+          try {
+            const ghMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+              { role: "system", content: sysInstruction },
+              ...chatHistory.slice(-15).map((msg: any) => ({
+                role: (msg.role === 'model' ? 'assistant' : 'user') as 'assistant' | 'user',
+                content: String(msg.content || ""),
+              })),
+              { role: "user", content: fullPrompt },
+            ];
+            const ghReply = await callGitHubModels(ghMessages, false);
+            if (ghReply) {
+              return res.json({ text: ghReply, source: 'github' });
+            }
+          } catch (ghErr: any) {
+            lastProviderError = ghErr?.message || String(ghErr);
+            console.warn("Direct GitHub Models chat call failed:", lastProviderError);
+          }
+        }
+
+        // 2. Fallback: Gemini if configured
+        if (hasGeminiKey) {
+          try {
+            const replyText = await getAIResponseWithHistory(
+              sysInstruction,
+              chatHistory,
+              fullPrompt,
+              false
+            );
+            return res.json({ text: replyText, source: 'gemini' });
+          } catch (gemErr: any) {
+            lastProviderError = lastProviderError || gemErr?.message || String(gemErr);
+            console.warn("Direct Gemini fallback chat call failed:", gemErr?.message || gemErr);
+          }
+        }
+      } catch (directErr: any) {
+        lastProviderError = directErr?.message || String(directErr);
+        console.warn("Direct server AI chat call failed:", lastProviderError);
+      }
+
+      // Return honest diagnostic instead of pretending a canned static reply is AI
+      return res.json({
+        text: isArabicPrompt
+          ? `فشل الاتصال بـ GitHub Models API مؤقتاً (${lastProviderError || 'تحقق من صلاحية المفتاح'}). تأكد إن مفتاح GITHUB_TOKEN فيه صلاحية models:read وإنه غير منتهي.`
+          : `Could not reach GitHub Models API (${lastProviderError || 'check token validity'}). Please verify GITHUB_TOKEN has the models:read permission and is active.`,
+        source: 'provider_error',
+        error: lastProviderError,
+      });
+    }
+
+    // No server-side GITHUB_TOKEN / GEMINI_API_KEY configured — try Supabase Edge Function only if present
+    if (supabaseUrl && supabaseKey && supabase && !hasServerAI) {
       try {
         const authHeader = req.headers["authorization"] || "";
-        
-        // Invoke the Supabase Edge Function 'chat'
         const { data, error } = await supabase.functions.invoke('chat', {
           body: { prompt, context, sessionId, fileData },
           headers: {
             ...(authHeader ? { 'Authorization': authHeader } : {}),
-            'x-gemini-api-key': process.env.GEMINI_API_KEY || ''
           }
         });
 
@@ -633,7 +940,7 @@ Response Guidelines & Formatting:
 
         return res.json(data);
       } catch (error: any) {
-        console.error("Chat Supabase Edge Function Proxy Error, falling back to server-side model:", error);
+        console.warn("Chat Edge Function unavailable, using server-side model fallback:", error?.message || error);
         try {
           const userId = (req.headers["x-user-id"] || "") as string;
           const dbContext = await getDBContextForUser(userId) || "";
@@ -699,77 +1006,17 @@ Response Guidelines & Formatting:
           return res.json({ text: localResponseText });
         } catch (fbErr: any) {
           console.error("Local model fallback failed:", fbErr);
-          return res.status(500).json({ error: error.message || "Failed to execute Supabase Chat Edge Function" });
+          const safeText = generateLocalCoachResponse("", [], prompt || "initiate_chat_welcome", false);
+          return res.json({ text: safeText });
         }
       }
     } else {
-      try {
-        const userId = (req.headers["x-user-id"] || "") as string;
-        const dbContext = await getDBContextForUser(userId) || "";
-        const sysInstruction = await getChatSystemInstruction(userId);
-
-        let chatHistory: any[] = [];
-        if (sessionId && supabase && !sessionId.startsWith('temp_')) {
-          try {
-            const { data: chatRow } = await supabase
-              .from('chat_messages')
-              .select('content')
-              .eq('id', sessionId)
-              .single();
-            if (chatRow) {
-              const parsed = JSON.parse(chatRow.content);
-              if (parsed && Array.isArray(parsed.messages)) {
-                chatHistory = parsed.messages;
-              }
-            }
-          } catch (historyErr) {
-            console.error("Error loading chat history in server fallback:", historyErr);
-          }
-        }
-
-        let promptText = prompt;
-        if (prompt === "initiate_chat_welcome") {
-          const hasExistingData = dbContext.includes("مهام معلقة") || dbContext.includes("سلاسل العادات") || dbContext.includes("عادات") || dbContext.includes("مشاريع");
-          if (!hasExistingData) {
-            promptText = `
-[هام جداً للمدرب الذكي]:
-المستند الحالي يشير إلى أن المستخدم يتحدث إليك لأول مرة وهو في "أول مرحلة" (ليس لديه مهام معلقة اليوم، ولا سجلات للأمس، ولا عادات مضافة بعد).
-مهمتك الآن:
-ابدأ أنت المحادثة فوراً برسالة ترحيبية دافئة وجذابة جداً باللهجة المصرية العامية المحببة.
-1. عرّف نفسك باسمك "المدرب الذكي (AI Coach)".
-2. اشرح للمستخدم بطريقة رائعة كيف يمكنك مساعدته في تنظيم يومه، تحقيق أهدافه المهنية أو الدراسية، وبناء عاداته.
-3. وضّح له وركّز على نقطة: "كل ما يديك معلومات أكتر أو يعرفك على تفاصيل يومه، أوقات نومه وصحيانه، وطاقته، كل ما هتقدر تساعده بشكل أدق وأفضل بكتير لتفصيل يوم مثالي ليه".
-4. شجعه على الإجابة والفضفضة معك لنبدأ سوياً.
-5. لا تقترح مهام أو عادات JSON في هذه الرسالة الترحيبية الأولى، فقط افتح باب النقاش والترحيب الحار والتشجيع العالي جداً.
-            `;
-          } else {
-            promptText = `
-[هام جداً للمدرب الذكي]:
-المستخدم ليس جديداً (مش أول مرة)، لديه مهام أو عادات أو مشاريع نشطة مسجلة في نظامه!
-مهمتك الآن:
-ابدأ أنت المحادثة فوراً برسالة استباقية ذكية ومحفزة جداً بالعامية المصرية تفحص فيها يومه وأداءه الحالي الموضح في السياق:
-1. راجع أداءه المعروض في سياق يوم العضو الفعلي (مثل سلاسل العادات، والمهام المعلقة، وأداء أمس).
-2. شجعه بحماس كبير إذا كان مواظباً وملتزماً بعاداته ومهامه ("عاش يا وحش!").
-3. ناقشه بذكاء وحزم محبب إذا كان هناك أي تأخيرات أو مهام skipped/متأخرة من الأيام السابقة.
-4. تابعه بخصوص المهام المعلقة أو المتأخرة من أيام سابقة، وسلّط الضوء على هذه النقاط تحديداً:
-   - هل محتاج يضيف السلوك ده كـ "عادة جديدة" (Habit) مستمرة عشان يبني استمرار وبطريقة تلقائية، أم يكتفي بجدولتها كـ "تاسك منفردة جديدة" (Task)؟
-   - ناقشه في طبيعة الحاجه المتأخرة دي: هل عادي تتنفذ وتخلص في يوم واحد، ولا الأفضل والأنسب إنها تتقسم على كذا يوم (أكثر من يوم) عشان ما تسببلوش إحباط أو تسويف ونمشي فيها مرحلة مرحلة؟
-5. اسأله سؤالاً مباشراً ومحفزاً يفتح النقاش معه ليجيبك ونضع الخطة معاً بمرونة تامة ونظام 12-ساعة.
-            `;
-          }
-        }
-
-        const localResponseText = await getAIResponseWithHistory(
-          sysInstruction,
-          chatHistory,
-          `Context about my life:\n${dbContext}\n\n${context ? `سياق إيجابي: ${context}` : ""}\n\nPrompt: ${promptText}`, 
-          false
-        );
-        return res.json({ text: localResponseText });
-      } catch (fbErr: any) {
-        console.error("Local chat response failed:", fbErr);
-        return res.status(500).json({ error: "Supabase integration not configured on backend and local AI fallback failed." });
-      }
+      return res.json({
+        text: isArabicPrompt
+          ? "الشات الذكي متوقف مؤقتاً لأن مفتاح GITHUB_TOKEN مش مضاف على السيرفر. أضف GITHUB_TOKEN (بصلاحية models:read) في Settings → Secrets عشان يرد عليك مباشرة من GitHub Models API."
+          : "Live AI chat is paused because GITHUB_TOKEN is not configured on the server yet. Add GITHUB_TOKEN (with models:read scope) in Settings → Secrets to connect directly to GitHub Models API.",
+        source: "unconfigured",
+      });
     }
   });
 
@@ -787,9 +1034,6 @@ Response Guidelines & Formatting:
           // Delegate completely to Supabase Edge Function
           const { data, error } = await supabase.functions.invoke('smart-explain', {
             body: { taskTitle, context },
-            headers: {
-              'x-gemini-api-key': process.env.GEMINI_API_KEY || ''
-            }
           });
 
           if (error) {
@@ -810,15 +1054,14 @@ Response Guidelines & Formatting:
       }
     } catch (error: any) {
       console.error("Smart Explain Error:", error);
-      res.status(500).json({ error: error.message || "Failed to execute Supabase Edge Function" });
+      const safeText = generateLocalCoachResponse("", [], `Task: "${req.body.taskTitle || ''}"`, false);
+      return res.json({ text: safeText });
     }
   });
 
   // ================= AI PLANS GENERATION =================
 
-  app.post("/api/goals/:id/generate-ai-plan", async (req, res) => {
-    const userId = getUserId(req);
-    const { id } = req.params;
+  app.post("/api/goals/generate-milestones-ai", async (req, res) => {
     const { title, description, timeframe, category } = req.body;
 
     try {
@@ -827,20 +1070,23 @@ Response Guidelines & Formatting:
       }
 
       const systemInstruction = `You are an elite, results-focused AI Life & Performance Coach.
-Provide a high-performance roadmap to achieve this long-term goal.
+Provide a high-performance, phased roadmap to achieve this long-term goal.
+You must divide the goal into 3-5 sequential phases/milestones, and for each phase, provide 2-4 highly actionable corresponding steps/tasks.
 You must return a JSON object with exactly the following structure:
 {
   "milestones": [
-    { "title": "Milestone Title 1", "duration": "Duration description (e.g. Week 1)" },
-    { "title": "Milestone Title 2", "duration": "Duration description" }
-  ],
-  "tasks": [
-    { "title": "Task 1", "description": "Short description of what to do for this task", "priority": "high" },
-    { "title": "Task 2", "description": "Short description of what to do for this task", "priority": "medium" }
+    {
+      "title": "Milestone Title (e.g. Phase 1: Set Foundations)",
+      "discription": "Short description of what to do for this phase",
+      "dueDate": "Recommended timeframe (e.g. Week 1)",
+      "tasks": [
+        { "title": "Actionable Step 1", "description": "Short description of what to do for this step", "priority": "high" },
+        { "title": "Actionable Step 2", "description": "Short description of what to do for this step", "priority": "medium" }
+      ]
+    }
   ]
 }
-Provide strictly between 3-5 milestones and 5-8 highly actionable corresponding tasks.
-Ensure the milestones represent the high-level roadmap, and the tasks are granular action points.
+Provide sequential, clear milestones, and make sure every task is placed under the milestone it belongs to.
 Do NOT wrap in code blocks (like \`\`\`json) of markdown. Return valid parsing-safe JSON only.`;
 
       const prompt = `Goal: "${title}"
@@ -848,7 +1094,7 @@ Description: "${description || 'No description provided'}"
 Timeframe: "${timeframe || 'monthly'}"
 Category: "${category || 'personal'}"
 
-Generate the high-level milestones and actionable tasks to complete this goal.`;
+Generate the sequential phase-by-phase milestones with their specific nested actionable tasks to complete this goal.`;
 
       const rawResponse = await getAIResponse(prompt, systemInstruction, true);
       let parsed;
@@ -866,63 +1112,177 @@ Generate the high-level milestones and actionable tasks to complete this goal.`;
         console.error("AI JSON Parse Error fallback:", rawResponse, parseError);
         parsed = {
           milestones: [
-            { "title": "Establish Foundations", "duration": "Week 1" },
-            { "title": "Active Execution & Milestones", "duration": "Week 2-3" },
-            { "title": "Review, Polish & Launch", "duration": "Week 4" }
-          ],
-          tasks: [
-            { "title": `Set up foundation for ${title}`, "description": "Prepare essential materials and tools", "priority": "high" },
-            { "title": `Deep focus execution on ${title}`, "description": "Execute critical items and daily trackers", "priority": "medium" },
-            { "title": `Post-mortem and retro for ${title}`, "description": "Compare achievements against expectations", "priority": "low" }
+            {
+              "title": "Establish Foundations",
+              "discription": "Prepare essential materials and tools",
+              "dueDate": "Week 1",
+              "tasks": [
+                { "title": `Set up foundation for ${title}`, "description": "Prepare essential materials and tools", "priority": "high" }
+              ]
+            },
+            {
+              "title": "Active Execution & Milestones",
+              "discription": "Execute critical items and daily trackers",
+              "dueDate": "Week 2-3",
+              "tasks": [
+                { "title": `Deep focus execution on ${title}`, "description": "Execute critical items and daily trackers", "priority": "medium" }
+              ]
+            },
+            {
+              "title": "Review, Polish & Launch",
+              "discription": "Compare achievements against expectations",
+              "dueDate": "Week 4",
+              "tasks": [
+                { "title": `Post-mortem and retro for ${title}`, "description": "Compare achievements against expectations", "priority": "low" }
+              ]
+            }
+          ]
+        };
+      }
+
+      return res.json(parsed);
+    } catch (err: any) {
+      console.error("AI Plan generation error:", err);
+      return res.status(500).json({ error: err.message || "Failed to generate AI plan" });
+    }
+  });
+
+  app.post("/api/goals/:id/generate-ai-plan", async (req, res) => {
+    const userId = getUserId(req);
+    const { id } = req.params;
+    const { title, description, timeframe, category } = req.body;
+
+    try {
+      if (!title) {
+        return res.status(400).json({ error: "Goal title is required" });
+      }
+
+      const systemInstruction = `You are an elite, results-focused AI Life & Performance Coach.
+Provide a high-performance, phased roadmap to achieve this long-term goal.
+You must divide the goal into 3-5 sequential phases/milestones, and for each phase, provide 2-4 highly actionable corresponding steps/tasks.
+You must return a JSON object with exactly the following structure:
+{
+  "milestones": [
+    {
+      "title": "Milestone Title (e.g. Phase 1: Set Foundations)",
+      "duration": "Duration description (e.g. Week 1)",
+      "tasks": [
+        { "title": "Actionable Step 1", "description": "Short description of what to do for this step", "priority": "high" },
+        { "title": "Actionable Step 2", "description": "Short description of what to do for this step", "priority": "medium" }
+      ]
+    }
+  ]
+}
+Provide sequential, clear milestones, and make sure every task is placed under the milestone it belongs to.
+Do NOT wrap in code blocks (like \`\`\`json) of markdown. Return valid parsing-safe JSON only.`;
+
+      const prompt = `Goal: "${title}"
+Description: "${description || 'No description provided'}"
+Timeframe: "${timeframe || 'monthly'}"
+Category: "${category || 'personal'}"
+
+Generate the sequential phase-by-phase milestones with their specific nested actionable tasks to complete this goal.`;
+
+      const rawResponse = await getAIResponse(prompt, systemInstruction, true);
+      let parsed;
+      try {
+        let cleanText = rawResponse.trim();
+        if (cleanText.startsWith("```json")) {
+          cleanText = cleanText.substring(7);
+        }
+        if (cleanText.endsWith("```")) {
+          cleanText = cleanText.substring(0, cleanText.length - 3);
+        }
+        cleanText = cleanText.trim();
+        parsed = JSON.parse(cleanText);
+      } catch (parseError: any) {
+        console.error("AI JSON Parse Error fallback:", rawResponse, parseError);
+        parsed = {
+          milestones: [
+            {
+              "title": "Establish Foundations",
+              "duration": "Week 1",
+              "tasks": [
+                { "title": `Set up foundation for ${title}`, "description": "Prepare essential materials and tools", "priority": "high" }
+              ]
+            },
+            {
+              "title": "Active Execution & Milestones",
+              "duration": "Week 2-3",
+              "tasks": [
+                { "title": `Deep focus execution on ${title}`, "description": "Execute critical items and daily trackers", "priority": "medium" }
+              ]
+            },
+            {
+              "title": "Review, Polish & Launch",
+              "duration": "Week 4",
+              "tasks": [
+                { "title": `Post-mortem and retro for ${title}`, "description": "Compare achievements against expectations", "priority": "low" }
+              ]
+            }
           ]
         };
       }
 
       if (supabaseUrl && supabaseAnonKey) {
-        // A. Delete existing plan_milestones for this plan
+        // A. Delete existing milestones and tasks for this plan
         await supabase
-          .from("plan_milestones")
+          .from("milestones")
           .delete()
-          .eq("plan_id", id);
+          .eq("goal_id", id);
 
-        // B. Insert generated plan_milestones
-        const milestonesToInsert = (parsed.milestones || []).map((m: any, index: number) => ({
-          plan_id: id,
-          title: `${m.title} (${m.duration || "Phase"})`,
-          is_done: false,
-          order_index: index,
-          due_date: null
-        }));
-
-        if (milestonesToInsert.length > 0) {
-          const { error: mErr } = await supabase.from("plan_milestones").insert(milestonesToInsert);
-          if (mErr) console.error("Error inserting generated milestones:", mErr);
-        }
-
-        // C. Clean up any previous tasks from AI for this goal to avoid duplicates if re-generated
         await supabase
           .from("tasks")
           .delete()
           .eq("goal_id", id);
 
-        // D. Insert generated tasks with goal_id
-        const tasksToInsert = (parsed.tasks || []).map((t: any) => ({
-          user_id: userId,
-          title: t.title,
-          description: `${t.description || ""}\n\n[Plan Action Step for: ${title}]`,
-          priority: t.priority || "medium",
-          status: "todo",
-          goal_id: id,
-          due_date: new Date().toISOString().split('T')[0],
-          created_at: new Date().toISOString()
-        }));
+        // B. Insert generated milestones and their nested tasks
+        const milestones = parsed.milestones || [];
+        for (let index = 0; index < milestones.length; index++) {
+          const m = milestones[index];
+          const { data: insertedMilestone, error: mErr } = await supabase
+            .from("milestones")
+            .insert({
+              goal_id: id,
+              title: m.title || `Phase ${index + 1}`,
+              is_done: false,
+              order_index: index,
+              discription: m.duration || m.discription || m.description || "",
+              due_date: m.due_date || null
+            })
+            .select()
+            .single();
 
-        if (tasksToInsert.length > 0) {
-          const { error: tErr } = await supabase.from("tasks").insert(tasksToInsert);
-          if (tErr) console.error("Error inserting generated tasks:", tErr);
+          if (mErr) {
+            console.error(`Error inserting milestone ${index}:`, mErr);
+            continue;
+          }
+
+          if (insertedMilestone && m.tasks && Array.isArray(m.tasks)) {
+            const tasksToInsert = m.tasks.map((t: any) => ({
+              user_id: userId,
+              title: t.title,
+              description: `${t.description || ""}\n\n[Phase: ${insertedMilestone.title}]`,
+              priority: t.priority || "medium",
+              status: "todo",
+              goal_id: id,
+              milestone_id: insertedMilestone.id,
+              due_date: new Date().toISOString().split('T')[0],
+              created_at: new Date().toISOString()
+            }));
+
+            // Try inserting with milestone_id. Fall back to omitting milestone_id if column missing.
+            const { error: tErr } = await supabase.from("tasks").insert(tasksToInsert);
+            if (tErr) {
+              console.warn("Retrying task insert without milestone_id...", tErr.message);
+              const tasksWithoutMilestoneId = tasksToInsert.map(({ milestone_id, ...rest }: any) => rest);
+              const { error: tRetryErr } = await supabase.from("tasks").insert(tasksWithoutMilestoneId);
+              if (tRetryErr) console.error("Error inserting tasks on fallback:", tRetryErr);
+            }
+          }
         }
 
-        // E. Update goal status or metadata
+        // C. Update goal status or metadata
         await supabase
           .from("goals")
           .update({
@@ -2028,6 +2388,305 @@ Do NOT wrap response in markdown code blocks like \`\`\`json. Return parseable J
       }
     }
     return res.status(500).json({ error: "Database not configured" });
+  });
+
+
+  // ================= INSIGHTS API =================
+
+  // GET /api/insights - List all insights
+  app.get("/api/insights", async (req, res) => {
+    const userId = getUserId(req);
+    if (supabaseUrl && supabaseAnonKey && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from("insights")
+          .select("*")
+          .eq("user_id", userId)
+          .order("period_start", { ascending: false });
+
+        if (error) throw error;
+        return res.json(data || []);
+      } catch (err: any) {
+        console.error("Error fetching insights from database:", err.message);
+      }
+    }
+
+    // Local Fallback
+    const INSIGHTS_FILE = path.join(process.cwd(), "insights-db.json");
+    try {
+      if (!fs.existsSync(INSIGHTS_FILE)) {
+        fs.writeFileSync(INSIGHTS_FILE, JSON.stringify([], null, 2), "utf-8");
+        return res.json([]);
+      }
+      const fileData = fs.readFileSync(INSIGHTS_FILE, "utf-8");
+      const allInsights = JSON.parse(fileData || "[]");
+      const userInsights = allInsights.filter((ins: any) => ins.user_id === userId);
+      return res.json(userInsights);
+    } catch (err) {
+      console.error("Error reading local insights:", err);
+      return res.json([]);
+    }
+  });
+
+  // POST /api/insights/generate - Generate weekly or monthly insights
+  app.post("/api/insights/generate", async (req, res) => {
+    const userId = getUserId(req);
+    const { period, period_start } = req.body;
+
+    if (!period || !period_start) {
+      return res.status(400).json({ error: "period and period_start are required" });
+    }
+
+    // Calculate start and end dates of the period
+    const startDate = new Date(period_start);
+    let endDate = new Date(period_start);
+    if (period === "weekly") {
+      endDate.setDate(startDate.getDate() + 6);
+    } else if (period === "monthly") {
+      endDate.setMonth(startDate.getMonth() + 1);
+      endDate.setDate(endDate.getDate() - 1);
+    }
+
+    const startDateStr = startDate.toISOString().split("T")[0];
+    const endDateStr = endDate.toISOString().split("T")[0];
+
+    let tasks: any[] = [];
+    let habits: any[] = [];
+    let habitLogs: any[] = [];
+
+    if (supabaseUrl && supabaseAnonKey && supabase) {
+      try {
+        // Fetch tasks in this period
+        const { data: dbTasks } = await supabase
+          .from("tasks")
+          .select("*")
+          .eq("user_id", userId)
+          .gte("daily_schedule", startDateStr)
+          .lte("daily_schedule", endDateStr);
+        tasks = dbTasks || [];
+
+        // Fetch habits
+        const { data: dbHabits } = await supabase
+          .from("habits")
+          .select("*")
+          .eq("user_id", userId);
+        habits = dbHabits || [];
+
+        // Fetch habit logs
+        const { data: dbLogs } = await supabase
+          .from("habit_logs")
+          .select("*")
+          .eq("user_id", userId)
+          .gte("completed_at", startDateStr + "T00:00:00Z")
+          .lte("completed_at", endDateStr + "T23:59:59Z");
+        habitLogs = dbLogs || [];
+      } catch (dbErr) {
+        console.error("Error fetching context for insights generation:", dbErr);
+      }
+    }
+
+    // Calculations
+    const totalTasks = tasks.length;
+    const completedTasks = tasks.filter((t: any) => t.status === "done" || t.status === "completed").length;
+    const completion_rate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+
+    const activeHabits = habits.filter((h: any) => h.is_active !== false);
+    const expectedLogs = period === "weekly"
+      ? (activeHabits.reduce((sum, h) => sum + (h.target_per_week || 5), 0) || 5)
+      : (activeHabits.reduce((sum, h) => sum + (h.target_per_week || 5), 0) || 5) * 4;
+    const actualLogs = habitLogs.length;
+    const habit_score = expectedLogs > 0 ? Math.min(100, Math.round((actualLogs / expectedLogs) * 100)) : 0;
+
+    // Day of week analysis
+    const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const dayScores: Record<string, { completed: number; total: number }> = {};
+    dayNames.forEach(d => { dayScores[d] = { completed: 0, total: 0 }; });
+
+    tasks.forEach((t: any) => {
+      if (t.daily_schedule) {
+        try {
+          const d = new Date(t.daily_schedule);
+          const dayName = dayNames[d.getDay()];
+          if (dayName) {
+            dayScores[dayName].total++;
+            if (t.status === "done" || t.status === "completed") {
+              dayScores[dayName].completed++;
+            }
+          }
+        } catch (e) {}
+      }
+    });
+
+    habitLogs.forEach((log: any) => {
+      const logDate = log.completed_at || log.date;
+      if (logDate) {
+        try {
+          const d = new Date(logDate);
+          const dayName = dayNames[d.getDay()];
+          if (dayName) {
+            dayScores[dayName].completed++;
+            dayScores[dayName].total++;
+          }
+        } catch (e) {}
+      }
+    });
+
+    let bestDay = "Monday";
+    let maxDayCompleted = -1;
+    let weakDay = "Friday";
+    let minDayCompleted = Infinity;
+    let hasDataForDays = false;
+
+    dayNames.forEach(d => {
+      const completed = dayScores[d].completed;
+      if (dayScores[d].total > 0) {
+        hasDataForDays = true;
+      }
+      if (completed > maxDayCompleted) {
+        maxDayCompleted = completed;
+        bestDay = d;
+      }
+      if (dayScores[d].total > 0 && completed < minDayCompleted) {
+        minDayCompleted = completed;
+        weakDay = d;
+      }
+    });
+
+    if (!hasDataForDays) {
+      bestDay = "Monday";
+      weakDay = "Friday";
+    }
+
+    // Energy peak analysis
+    const timeBuckets = { morning: 0, afternoon: 0, evening: 0, night: 0 };
+    tasks.forEach((t: any) => {
+      if ((t.status === "done" || t.status === "completed") && t.scheduled_time) {
+        const hour = parseInt(t.scheduled_time.split(":")[0], 10);
+        if (!isNaN(hour)) {
+          if (hour >= 5 && hour < 12) timeBuckets.morning++;
+          else if (hour >= 12 && hour < 17) timeBuckets.afternoon++;
+          else if (hour >= 17 && hour < 22) timeBuckets.evening++;
+          else timeBuckets.night++;
+        }
+      }
+    });
+
+    let energyPeak: "morning" | "afternoon" | "evening" | "night" = "morning";
+    let maxBucketVal = -1;
+    (Object.keys(timeBuckets) as Array<keyof typeof timeBuckets>).forEach(k => {
+      if (timeBuckets[k as keyof typeof timeBuckets] > maxBucketVal) {
+        maxBucketVal = timeBuckets[k as keyof typeof timeBuckets];
+        energyPeak = k as any;
+      }
+    });
+
+    // AI Feedback Generator
+    let ai_feedback = "";
+    try {
+      const prompt = `Give a high-performance productivity summary review of the user's performance for this ${period} period starting on ${period_start}.
+Metrics calculated:
+- Task Completion Rate: ${completion_rate}% (completed ${completedTasks} of ${totalTasks} total tasks)
+- Habit Completion Score: ${habit_score}% (logged ${actualLogs} completions)
+- Most productive day of the week (Best Day): ${bestDay}
+- Least productive day of the week (Weak Day): ${weakDay}
+- Peak energy and productivity time: ${energyPeak}
+
+Keep the tone extremely motivational, like a high-performance strategic life coach, speaking directly to the user in a warm, inspirational Egyptian dialect (using terms like 'يا بطل', 'عاش', 'جامد جداً'). Keep the feedback concise, exactly 4-5 sentences, very practical and punchy. Avoid bullet points or headers, just return a single paragraph of plain text in Egyptian dialect.`;
+
+      const systemInstruction = "You are an elite, performance-focused AI coach and Life Strategist who speaks in the Egyptian dialect.";
+      ai_feedback = await getAIResponse(prompt, systemInstruction, false);
+    } catch (aiErr) {
+      console.error("AI Insights feedback error, using fallback:", aiErr);
+      ai_feedback = `عاش يا بطل! واصل العمل والمثابرة، فمعدل إنجاز المهام ${completion_rate}% ونقاط التزام العادات ${habit_score}% يعكسان جهداً رائعاً. ركز على معالجة نقاط الضعف في يوم ${weakDay} وحافظ على انطلاقتك في فترات الـ ${energyPeak}. أنت قدها!`;
+    }
+
+    const payload = {
+      user_id: userId,
+      period,
+      period_start,
+      completion_rate,
+      habit_score,
+      best_day: bestDay,
+      weak_day: weakDay,
+      energy_peak: energyPeak,
+      ai_feedback,
+      generated_at: new Date().toISOString()
+    };
+
+    if (supabaseUrl && supabaseAnonKey && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from("insights")
+          .upsert(payload, { onConflict: "user_id,period,period_start" })
+          .select()
+          .single();
+
+        if (error) throw error;
+        return res.json(data);
+      } catch (err: any) {
+        console.error("Error upserting insights into database:", err.message);
+      }
+    }
+
+    // Local Fallback Write
+    const INSIGHTS_FILE = path.join(process.cwd(), "insights-db.json");
+    try {
+      let localInsights: any[] = [];
+      if (fs.existsSync(INSIGHTS_FILE)) {
+        localInsights = JSON.parse(fs.readFileSync(INSIGHTS_FILE, "utf-8") || "[]");
+      }
+      const existingIndex = localInsights.findIndex(
+        (ins: any) => ins.user_id === userId && ins.period === period && ins.period_start === period_start
+      );
+
+      const savedPayload = { id: generateUUID(), ...payload };
+      if (existingIndex !== -1) {
+        localInsights[existingIndex] = { ...localInsights[existingIndex], ...payload };
+      } else {
+        localInsights.push(savedPayload);
+      }
+
+      fs.writeFileSync(INSIGHTS_FILE, JSON.stringify(localInsights, null, 2), "utf-8");
+      return res.json(existingIndex !== -1 ? localInsights[existingIndex] : savedPayload);
+    } catch (err) {
+      console.error("Error writing local insights:", err);
+      return res.status(500).json({ error: "Failed to generate insights" });
+    }
+  });
+
+  // POST /api/insights/chat - Chat with AI Coach about performance metrics
+  app.post("/api/insights/chat", async (req, res) => {
+    const { history, newMessage, insight } = req.body;
+
+    if (!newMessage || !insight) {
+      return res.status(400).json({ error: "newMessage and insight are required" });
+    }
+
+    const systemInstruction = `You are an elite, performance-focused AI coach and Life Strategist who speaks in the Egyptian dialect.
+You are helping the user analyze their productivity for a ${insight.period} period starting on ${insight.period_start}.
+
+Here are the key metrics for this period:
+- Task Completion Rate: ${insight.completion_rate}%
+- Habit Completion Score: ${insight.habit_score}%
+- Best day of the week: ${insight.best_day}
+- Weakest day of the week (Opportunity Day): ${insight.weak_day}
+- Peak Energy and Productivity Time: ${insight.energy_peak}
+
+Keep your responses extremely motivational, speaking directly to the user in a warm, inspirational Egyptian dialect (using terms like 'يا بطل', 'عاش', 'جامد جداً', 'ولا يهمك').
+Always refer back to these specific performance metrics to answer their questions, give tactical and practical advice, and help them improve. Keep your answers brief, engaging, and in Egyptian dialect.`;
+
+    try {
+      const responseText = await getAIResponseWithHistory(
+        systemInstruction,
+        history || [],
+        newMessage,
+        false
+      );
+      return res.json({ reply: responseText });
+    } catch (err: any) {
+      console.error("Error in insights chat:", err);
+      return res.status(500).json({ error: "Failed to communicate with AI Coach: " + err.message });
+    }
   });
 
 

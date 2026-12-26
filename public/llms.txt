@@ -1,0 +1,18 @@
+# Life OS - AI-Powered Personal Productivity Workspace
+
+Life OS is a highly polished, interactive, AI-powered workspace and life management platform designed to help high-performers organize their lives and achieve their goals. It integrates advanced scheduling, Kanban boards, habit tracking, deep-focus Pomodoro timers, and custom strategic plans with real-time feedback from an AI performance coach.
+
+## Key Features
+
+- **[AI Performance Coach](/pages/Chat.tsx)**: Contextual, real-time mentoring in Egyptian Arabic or English to break down goals and provide daily performance guidance.
+- **[Smart Tasks Board](/pages/Tasks.tsx)**: Multi-view Kanban system with automated checklist generation, subtasks, scheduling, and progress markers.
+- **[Strategic Roadmapping](/pages/Plans.tsx)**: AI-designed short-term and long-term blueprints aligning with active personal goals.
+- **[Habits Tracker](/pages/Habits.tsx)**: Premium habit builder with streaks, repetition counts, fire animations, and customizable indicators.
+- **[Pomodoro & Deep Focus](/pages/PomodoroPage.tsx)**: Immersive Pomodoro widgets with ticking cues, focus logs, and distraction-free options.
+- **[Personal Profile](/pages/ProfilePage.tsx)**: Custom strategic onboarding and personal preference management.
+
+## Technical Stack
+
+- **Frontend**: React with Vite, Tailwind CSS, and Motion (Framer Motion) for micro-animations.
+- **Backend & DB**: Node.js, Express, and Supabase Database with Firestore and Firebase Auth capabilities.
+- **AI Integrations**: Server-side Google Gemini SDK for intelligent task breaking, habit recommendations, and strategy formulation.

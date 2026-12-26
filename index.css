@@ -1,9 +1,13 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Amiri:wght@400;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-  --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif-mood: "Fraunces", "Amiri", Georgia, serif;
+  --font-journal: "Playfair Display", "Amiri", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-bg-primary: var(--bg-primary);
@@ -38,32 +42,164 @@
   --border: rgba(255, 255, 255, 0.1);
 }
 
-/* Theme variations */
-:root[data-theme="midnight"] {
+/* =========================================================
+   MOOD 1 — BOTANICAL GARDEN (Warm linen, illustrated nature)
+   ========================================================= */
+.mood-1,
+.mood {
+  --bg-primary: #f2ede3;
+  --bg-secondary: #e8e1d4;
+  --bg-card: #fcfaf5;
+  --accent: #8f6b47;
+  --accent-glow: rgba(143, 107, 71, 0.16);
+  --text-primary: #2d261e;
+  --text-secondary: #6d6154;
+  --border: rgba(74, 61, 46, 0.11);
+  --mood-shadow: 0 2px 12px -4px rgba(74, 61, 46, 0.06), 0 1px 2px rgba(74, 61, 46, 0.03);
+  --font-sans: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", "Amiri", Georgia, serif;
+}
+
+.mood-1.dark,
+.mood.dark {
+  --bg-primary: #171411;
+  --bg-secondary: #201c17;
+  --bg-card: #241f1a;
+  --accent: #c89b6d;
+  --accent-glow: rgba(200, 155, 109, 0.18);
+  --text-primary: #f3ece1;
+  --text-secondary: #b4a999;
+  --border: rgba(243, 236, 225, 0.1);
+  --mood-shadow: 0 6px 22px -8px rgba(0, 0, 0, 0.5);
+  --font-sans: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", "Amiri", Georgia, serif;
+}
+
+/* =========================================================
+   MOOD 2 — SOFT JOURNAL (Editorial dotted blush vibe)
+   ========================================================= */
+.mood-2 {
+  --bg-primary: #fdf7f7;
+  --bg-secondary: #f8ecec;
+  --bg-card: #ffffff;
+  --accent: #c96f7b;
+  --accent-glow: rgba(201, 111, 123, 0.16);
+  --text-primary: #3b2a2d;
+  --text-secondary: #836b6f;
+  --border: rgba(201, 111, 123, 0.16);
+  --mood-shadow: 0 10px 30px -18px rgba(176, 98, 108, 0.22), 0 1px 3px rgba(176, 98, 108, 0.05);
+  --font-sans: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", "Amiri", Georgia, serif;
+}
+
+.mood-2.dark {
+  --bg-primary: #1a1214;
+  --bg-secondary: #251a1d;
+  --bg-card: #281d20;
+  --accent: #e4939e;
+  --accent-glow: rgba(228, 147, 158, 0.22);
+  --text-primary: #f7ecee;
+  --text-secondary: #bda4a8;
+  --border: rgba(228, 147, 158, 0.14);
+  --mood-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+  --font-sans: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", "Amiri", Georgia, serif;
+}
+
+/* Signature dotted confetti paper texture for Mood 2 */
+.mood-2 body {
+  background-color: #fdf7f7;
+  background-image:
+    radial-gradient(rgba(229, 180, 186, 0.55) 2.2px, transparent 2.4px),
+    radial-gradient(rgba(182, 204, 184, 0.45) 1.8px, transparent 2px),
+    radial-gradient(rgba(235, 201, 173, 0.45) 1.8px, transparent 2px);
+  background-size: 64px 64px, 92px 92px, 118px 118px;
+  background-position: 0 0, 26px 34px, 52px 14px;
+}
+
+.mood-2.dark body {
+  background-color: #1a1214;
+  background-image:
+    radial-gradient(rgba(228, 147, 158, 0.18) 2px, transparent 2.2px),
+    radial-gradient(rgba(136, 189, 146, 0.13) 1.6px, transparent 1.8px),
+    radial-gradient(rgba(230, 185, 145, 0.13) 1.6px, transparent 1.8px);
+  background-size: 64px 64px, 92px 92px, 118px 118px;
+  background-position: 0 0, 26px 34px, 52px 14px;
+}
+
+/* =========================================================
+   COLOR PALETTES (Settings accent choices for Classic)
+   ========================================================= */
+:root[data-mood="classic"][data-theme="teal"] {
+  --accent: #0d9488;
+  --accent-glow: rgba(13, 148, 136, 0.2);
+}
+.dark[data-mood="classic"][data-theme="teal"] {
+  --accent: #2dd4bf;
+  --accent-glow: rgba(45, 212, 191, 0.15);
+}
+
+:root[data-mood="classic"][data-theme="midnight"] {
   --accent: #7C5CFC;
   --accent-glow: rgba(124, 92, 252, 0.2);
 }
-.dark[data-theme="midnight"] {
+.dark[data-mood="classic"][data-theme="midnight"] {
   --accent: #9d84fd;
   --accent-glow: rgba(157, 132, 253, 0.15);
 }
 
-:root[data-theme="aurora"] {
+:root[data-mood="classic"][data-theme="aurora"] {
   --accent: #00C896;
   --accent-glow: rgba(0, 200, 150, 0.2);
 }
-.dark[data-theme="aurora"] {
+.dark[data-mood="classic"][data-theme="aurora"] {
   --accent: #20d8a8;
   --accent-glow: rgba(32, 216, 168, 0.15);
 }
 
-:root[data-theme="solar"] {
+:root[data-mood="classic"][data-theme="solar"] {
   --accent: #F5A623;
   --accent-glow: rgba(245, 166, 35, 0.2);
 }
-.dark[data-theme="solar"] {
+.dark[data-mood="classic"][data-theme="solar"] {
   --accent: #f7b84f;
   --accent-glow: rgba(247, 184, 79, 0.15);
+}
+
+:root[data-mood="classic"][data-theme="blush"] {
+  --accent: #c46874;
+  --accent-glow: rgba(196, 104, 116, 0.2);
+}
+.dark[data-mood="classic"][data-theme="blush"] {
+  --accent: #e28d98;
+  --accent-glow: rgba(226, 141, 152, 0.18);
+}
+
+:root[data-mood="classic"][data-theme="ocean"] {
+  --accent: #357a7c;
+  --accent-glow: rgba(53, 122, 124, 0.2);
+}
+.dark[data-mood="classic"][data-theme="ocean"] {
+  --accent: #69b8b9;
+  --accent-glow: rgba(105, 184, 185, 0.18);
+}
+
+:root[data-mood="classic"][data-theme="lavender"] {
+  --accent: #7765b8;
+  --accent-glow: rgba(119, 101, 184, 0.2);
+}
+.dark[data-mood="classic"][data-theme="lavender"] {
+  --accent: #a99be6;
+  --accent-glow: rgba(169, 155, 230, 0.18);
+}
+
+:root[data-mood="classic"][data-theme="winter"] {
+  --accent: #456c8f;
+  --accent-glow: rgba(69, 108, 143, 0.2);
+}
+.dark[data-mood="classic"][data-theme="winter"] {
+  --accent: #88b5de;
+  --accent-glow: rgba(136, 181, 222, 0.18);
 }
 
 body {
@@ -72,6 +208,16 @@ body {
   font-family: var(--font-sans);
   transition: background-color 0.3s ease, color 0.3s ease;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.mood-serif {
+  font-family: "Fraunces", "Amiri", Georgia, serif;
+  font-optical-sizing: auto;
+}
+
+.journal-serif {
+  font-family: "Playfair Display", "Amiri", Georgia, serif;
 }
 
 .glass-card {
@@ -80,10 +226,48 @@ body {
   border: 1px solid var(--border);
   border-radius: 24px;
   box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.04);
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.mood-1 .glass-card {
+  backdrop-filter: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--mood-shadow);
+}
+
+.mood-2 .glass-card {
+  backdrop-filter: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  box-shadow: var(--mood-shadow);
+}
+
+.mood-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--mood-shadow, 0 2px 12px -4px rgba(0, 0, 0, 0.06));
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.mood-2 .mood-card {
+  border-radius: 28px;
 }
 
 .text-gradient {
   background: linear-gradient(135deg, var(--accent), #6366f1);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+html:not([data-mood="classic"]) .text-gradient {
+  background: linear-gradient(135deg, var(--accent), var(--text-primary));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -105,17 +289,22 @@ body {
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.14);
   border-radius: 10px;
 }
 
-[data-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html:not([data-mood="classic"]) ::-webkit-scrollbar-thumb {
+  background: var(--accent-glow);
 }
 
 .no-scrollbar::-webkit-scrollbar {

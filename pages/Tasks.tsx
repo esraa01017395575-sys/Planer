@@ -40,7 +40,6 @@ import { TaskItemCard } from "../components/TaskItemCard";
 import { TaskFormSheet } from "../components/TaskFormSheet";
 import { MiniFloatingPomodoro } from "../components/MiniFloatingPomodoro";
 import { TaskHeader } from "../components/tasks/TaskHeader";
-import { TaskCalendarView } from "../components/tasks/TaskCalendarView";
 
 const DroppableAny = Droppable as any;
 
@@ -380,7 +379,7 @@ export const Tasks = ({ currentUser }: any) => {
   }
 
   return (
-    <div className="h-[calc(100vh-120px)] flex flex-col space-y-4 lg:space-y-8 animate-in fade-in duration-500 overflow-hidden px-2 lg:px-0">
+    <div className="h-[calc(100vh-120px)] w-full max-w-[1600px] mx-auto flex flex-col space-y-4 lg:space-y-6 animate-in fade-in duration-500 overflow-hidden px-4 md:px-6">
       <TaskHeader
         t={t}
         language={language}
@@ -396,9 +395,8 @@ export const Tasks = ({ currentUser }: any) => {
         }}
       />
 
-      {view === "kanban" ? (
-        <DragDropContext onDragEnd={onDragEnd}>
-          <div className="flex-1 flex overflow-x-auto gap-3.5 min-h-0 pb-4 no-scrollbar scroll-smooth snap-x px-1">
+      <DragDropContext onDragEnd={onDragEnd}>
+          <div className="flex-1 flex overflow-x-auto gap-3 min-h-0 pb-4 no-scrollbar scroll-smooth snap-x">
             {columns.map((column) => {
               const columnTasks = filteredTasks.filter((t) => {
                 const cleanDue = t.due_date ? String(t.due_date).trim().slice(0, 10) : null;
@@ -426,8 +424,8 @@ export const Tasks = ({ currentUser }: any) => {
                 <div
                   key={column.id}
                   className={`flex flex-col transition-all duration-300 ${
-                    isCollapsed ? "flex-shrink-0 w-full md:w-[48px] px-1" : "md:flex-1 md:min-w-[280px]"
-                  } md:snap-center space-y-4.5 h-full min-h-0 p-3 rounded-[2rem] transition-opacity duration-500 ${
+                    isCollapsed ? "flex-shrink-0 w-full md:w-[48px] px-1" : "flex-shrink-0 w-[265px] sm:w-[290px] md:w-[320px]"
+                  } md:snap-center space-y-4 h-full min-h-0 p-3 rounded-[1.75rem] transition-opacity duration-500 ${
                     column.bg
                   } ${
                     isFaded
@@ -625,14 +623,6 @@ export const Tasks = ({ currentUser }: any) => {
             })}
           </div>
         </DragDropContext>
-      ) : (
-        <TaskCalendarView
-          selectedDate={selectedDate}
-          setSelectedDate={setSelectedDate}
-          tasks={tasks}
-          setEditingTask={setEditingTask}
-        />
-      )}
 
       {/* Mini Floating Pomodoro */}
       <MiniFloatingPomodoro

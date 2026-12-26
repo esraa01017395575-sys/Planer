@@ -1,789 +1,2037 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Timer, Play, Pause, Square, ArrowLeft, Volume2, VolumeX, SkipForward, Flame, Save, Check, Image, MapPin, Sparkles, ChevronDown, ChevronUp, AlertTriangle
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  SkipForward,
+  Check,
+  CheckCircle2,
+  Volume2,
+  VolumeX,
+  ArrowLeft,
+  ArrowRight,
+  SlidersHorizontal,
+  Sun,
+  Moon,
+  Plus,
+  X,
+  Clock,
+  Flame,
+  ListTodo,
+  CloudRain,
+  Wind,
+  Waves,
+  Maximize2,
+  Minimize2,
+  Timer,
+  Coffee,
+  MoonStar,
+  Calendar,
+  Image as ImageIcon,
+  PictureInPicture2,
+  Shrink,
 } from 'lucide-react';
-import { useAppContext } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
+import { useAppContext, MOOD_PRESETS_META } from '../context/AppContext';
+import {
+  useGetTasks,
+  useCreateTask,
+  useRecordPomodoroSession,
+  useUpdateTask,
+} from '../lib/hooks';
+import { openFloatingPomodoroWindow, FloatingPiPController } from '../lib/pomodoroPiP';
+import { AccentStarIcon } from '../components/ui/CoachIcons';
+import pomoMeadowImg from '../src/assets/images/pomo_garden_meadow_1798222188412.jpg';
+import pomoBlossomImg from '../src/assets/images/pomo_blossom_paper_1798222187160.jpg';
+import pomoAuroraImg from '../src/assets/images/pomo_night_aurora_1798222187653.jpg';
+import pomoRainyImg from '../src/assets/images/pomo_rainy_window_1798222188181.jpg';
 
-const CITY_BACKGROUNDS = [
-  {
-    name_en: "Tokyo, Japan 🇯🇵",
-    name_ar: "طوكيو، اليابان 🇯🇵",
-    url: "https://images.unsplash.com/photo-1540959733332-eab4deceeaf7?auto=format&fit=crop&w=1600&q=80" // Tokyo neon streets
-  },
-  {
-    name_en: "Paris, France 🇫🇷",
-    name_ar: "باريس، فرنسا 🇫🇷",
-    url: "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=1600&q=80" // Eiffel Tower dusk
-  },
-  {
-    name_en: "New York, USA 🇺🇸",
-    name_ar: "نيويورك، أمريكا 🇺🇸",
-    url: "https://images.unsplash.com/photo-1496442226666-8d4d0e62e6e9?auto=format&fit=crop&w=1600&q=80" // Times Square cozy lights
-  },
-  {
-    name_en: "Kyoto, Japan 🇯🇵",
-    name_ar: "كيوتو، اليابان 🇯🇵",
-    url: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1600&q=80" // Golden Temple Autumn
-  },
-  {
-    name_en: "Cairo, Egypt 🇪🇬",
-    name_ar: "القاهرة، مصر 🇪🇬",
-    url: "https://images.unsplash.com/photo-1539650116574-8efeb43e2750?auto=format&fit=crop&w=1600&q=80" // Cairo Nile lights dusk
-  },
-  {
-    name_en: "London, UK 🇬🇧",
-    name_ar: "لندن، بريطانيا 🇬🇧",
-    url: "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1600&q=80" // London evening
-  },
-  {
-    name_en: "Venice, Italy 🇮🇹",
-    name_ar: "البندقية، إيطاليا 🇮🇹",
-    url: "https://images.unsplash.com/photo-1527631746610-bca00a040d60?auto=format&fit=crop&w=1600&q=80" // Venice colorful canals
-  },
-  {
-    name_en: "Sydney, Australia 🇦🇺",
-    name_ar: "سيدني، أستراليا 🇦🇺",
-    url: "https://images.unsplash.com/photo-1506973035872-a4ec16b8e8d9?auto=format&fit=crop&w=1600&q=80" // Sydney Opera House night
-  }
+type TimerPhase = 'focus' | 'short-break' | 'long-break';
+type AmbientType = 'off' | 'rain' | 'wind' | 'brown';
+type BgDesignId = 'mood' | 'meadow' | 'blossom' | 'aurora' | 'rainy' | 'gradient';
+
+const BG_DESIGNS: Array<{
+  id: BgDesignId;
+  nameEn: string;
+  nameAr: string;
+  image?: string;
+  isLightBackdrop: boolean;
+  swatch: string;
+}> = [
+  { id: 'mood', nameEn: 'Theme', nameAr: 'المود', isLightBackdrop: true, swatch: 'linear-gradient(135deg,#fdf7f7,#f0e6da)' },
+  { id: 'meadow', nameEn: 'Meadow', nameAr: 'مرج', image: pomoMeadowImg, isLightBackdrop: true, swatch: `url(${pomoMeadowImg}) center/cover` },
+  { id: 'blossom', nameEn: 'Blossom', nameAr: 'أزهار', image: pomoBlossomImg, isLightBackdrop: true, swatch: `url(${pomoBlossomImg}) center/cover` },
+  { id: 'aurora', nameEn: 'Aurora', nameAr: 'شفق', image: pomoAuroraImg, isLightBackdrop: false, swatch: `url(${pomoAuroraImg}) center/cover` },
+  { id: 'rainy', nameEn: 'Rainy', nameAr: 'نافذة مطر', image: pomoRainyImg, isLightBackdrop: false, swatch: `url(${pomoRainyImg}) center/cover` },
+  { id: 'gradient', nameEn: 'Calm Aura', nameAr: 'تدرج هادئ', isLightBackdrop: false, swatch: 'linear-gradient(135deg,#2b3556,#476678,#2f4858)' },
 ];
 
+const QUICK_FOCUS_PRESETS = [15, 25, 45, 60];
+
+const formatSeconds = (total: number) => {
+  const safe = Math.max(0, Math.floor(total));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+const readStoredInt = (key: string, fallback: number, min = 1, max = 180) => {
+  const raw = Number(localStorage.getItem(key));
+  if (!Number.isFinite(raw) || raw < min || raw > max) return fallback;
+  return Math.round(raw);
+};
+
+// Lightweight synthetic Web Audio ambient sound generator (zero external broken URLs)
+function createAmbientGraph(ctx: AudioContext, type: Exclude<AmbientType, 'off'>) {
+  const bufferSize = ctx.sampleRate * 2;
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+
+  if (type === 'brown') {
+    let lastOut = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      data[i] = (lastOut + 0.02 * white) / 1.02;
+      lastOut = data[i];
+      data[i] *= 2.8;
+    }
+  } else if (type === 'wind') {
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
+      b6 = white * 0.115926;
+    }
+  } else {
+    // Rain: softly filtered white noise with light shimmer
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.35;
+    }
+  }
+
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  if (type === 'rain') {
+    filter.type = 'bandpass';
+    filter.frequency.value = 1100;
+    filter.Q.value = 0.45;
+  } else if (type === 'wind') {
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+  } else {
+    filter.type = 'lowpass';
+    filter.frequency.value = 260;
+  }
+
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  source.start();
+
+  return { source, gain };
+}
+
+const MiniRing: React.FC<{
+  progress: number;
+  color: string;
+  trackColor: string;
+  size?: number;
+  strokeWidth?: number;
+  children?: React.ReactNode;
+}> = ({ progress, color, trackColor, size = 40, strokeWidth = 3.5, children }) => {
+  const r = (size - strokeWidth) / 2;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, progress));
+  return (
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+    >
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={trackColor} strokeWidth={strokeWidth} />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          animate={{ strokeDashoffset: c - clamped * c }}
+          transition={{ duration: 0.5, ease: 'easeOut' }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center">{children}</div>
+    </div>
+  );
+};
+
 export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
-  const [location, setLocation] = useLocation();
-  const { 
-    language, t,
-    activePomodoro, setActivePomodoro,
-    pomodoroTime, setPomodoroTime,
-    initialPomodoroTime, setInitialPomodoroTime,
-    isPomodoroRunning, setIsPomodoroRunning,
-    pomodoroPhase, setPomodoroPhase,
-    pomodoroCount,
-    soundMuted, setSoundMuted,
-    setIsPomodoroMinimized,
+  const [, setLocation] = useLocation();
+  const {
+    language,
+    mode,
+    toggleMode,
+    moodPreset,
+    soundMuted,
+    setSoundMuted,
     addNotification,
-    showPomodoroEncouragement, setShowPomodoroEncouragement,
-    pomodoroMode, setPomodoroMode,
-    handleSaveStopwatchSession
+    activePomodoro,
+    setActivePomodoro,
+    pomodoroTime,
+    setPomodoroTime,
+    initialPomodoroTime,
+    setInitialPomodoroTime,
+    isPomodoroRunning,
+    setIsPomodoroRunning,
+    pomodoroPhase,
+    setPomodoroPhase,
+    pomodoroMode,
+    setPomodoroMode,
+    handleSaveStopwatchSession,
+    requestConfirm,
+    unlockPomodoroAudio,
+    playTickPreview,
   } = useAppContext();
 
-  // Task details containing subtasks
-  const [taskDetails, setTaskDetails] = useState<any>(null);
-  const [isChecklistExpanded, setIsChecklistExpanded] = useState<boolean>(() => {
-    return localStorage.getItem('pomodoroChecklistExpanded') !== 'false';
+  const isAr = language === 'ar';
+  const isDark = mode === 'dark';
+  const isJournal = moodPreset === 'mood-2';
+  const isGarden = moodPreset === 'mood-1';
+  const BackArrow = isAr ? ArrowRight : ArrowLeft;
+  const activeMeta = MOOD_PRESETS_META.find((m) => m.id === moodPreset) || MOOD_PRESETS_META[0];
+  const baseAccent = isDark ? activeMeta.darkAccent : activeMeta.lightAccent;
+
+  const { data: allTasks, loading: tasksLoading, refetch: refetchTasks } = useGetTasks();
+  const { mutate: createTask, isPending: isCreatingTask } = useCreateTask();
+  const { mutate: recordSession } = useRecordPomodoroSession();
+  const { mutate: updateTask } = useUpdateTask();
+
+  const pendingTasks = useMemo(
+    () => (allTasks || []).filter((t: any) => t.status !== 'done' && t.status !== 'cancelled'),
+    [allTasks],
+  );
+
+  // Customizable durations & behavior
+  const [focusMins, setFocusMins] = useState<number>(() =>
+    readStoredInt('pomodoroSessionLength', 25, 1, 180),
+  );
+  const [shortBreakMins, setShortBreakMins] = useState<number>(() =>
+    readStoredInt('pomodoro_short_break', 5, 1, 60),
+  );
+  const [longBreakMins, setLongBreakMins] = useState<number>(() =>
+    readStoredInt('pomodoro_long_break', 15, 1, 90),
+  );
+  const [longBreakInterval, setLongBreakInterval] = useState<number>(() =>
+    readStoredInt('pomodoro_long_interval', 4, 2, 12),
+  );
+  const [autoStartBreaks, setAutoStartBreaks] = useState<boolean>(
+    () => localStorage.getItem('pomodoro_auto_breaks') === 'true',
+  );
+  const [autoStartFocus, setAutoStartFocus] = useState<boolean>(
+    () => localStorage.getItem('pomodoro_auto_focus') === 'true',
+  );
+  const [tickSoundEnabled, setTickSoundEnabled] = useState<boolean>(
+    () => localStorage.getItem('pomodoro_tick_enabled') !== 'false',
+  );
+
+  // Studio UI states
+  const [showSettings, setShowSettings] = useState(false);
+  const [showBgPicker, setShowBgPicker] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const [isPiPOpen, setIsPiPOpen] = useState(false);
+  const [bgDesign, setBgDesign] = useState<BgDesignId>(() => {
+    const saved = localStorage.getItem('pomodoro_bg_design') as BgDesignId;
+    return BG_DESIGNS.some((d) => d.id === saved) ? saved : 'mood';
   });
+  const [ambient, setAmbient] = useState<AmbientType>('off');
+  const [ambientVolume, setAmbientVolume] = useState<number>(0.28);
 
-  // Preferred session length: 25 or 50 minutes
-  const [sessionLength, setSessionLength] = useState<number>(() => {
-    return localStorage.getItem('pomodoroSessionLength') === '50' ? 50 : 25;
-  });
+  const ambientCtxRef = useRef<AudioContext | null>(null);
+  const ambientNodeRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null);
+  const pipRef = useRef<FloatingPiPController | null>(null);
 
-  // Background state (default based on session completed count)
-  const [bgIndex, setBgIndex] = useState<number>(() => {
-    return pomodoroCount % CITY_BACKGROUNDS.length;
-  });
-
-  // Sync background with pomodoroCount updates
-  useEffect(() => {
-    setBgIndex(pomodoroCount % CITY_BACKGROUNDS.length);
-  }, [pomodoroCount]);
-
-  const handleCompleteTask = async () => {
-    const taskId = params.taskId || activePomodoro?.id;
-    if (!taskId) return;
-    try {
-      const { error } = await supabase
-        .from('tasks')
-        .update({ status: 'done' })
-        .eq('id', taskId);
-      
-      if (error) {
-        addNotification(language === 'ar' ? 'حدث خطأ أثناء إكمال المهمة' : 'Error completing the task', 'error');
-      } else {
-        addNotification(language === 'ar' ? 'مبروك! تم نقل المهمة إلى مكتملة 🎉' : 'Awesome! Task moved to completed 🎉', 'success');
-        import("../lib/audio-magic").then(m => m.playCastSpellSound()).catch(() => {});
-        setShowPomodoroEncouragement(false);
-        setLocation('/tasks');
-      }
-    } catch (e) {
-      console.error(e);
-    }
+  const selectBgDesign = (id: BgDesignId) => {
+    setBgDesign(id);
+    localStorage.setItem('pomodoro_bg_design', id);
   };
 
-  const handleExtendTimer = () => {
-    setPomodoroTime(5 * 60);
-    setInitialPomodoroTime(5 * 60);
-    setIsPomodoroRunning(true);
-    setShowPomodoroEncouragement(false);
-    addNotification(language === 'ar' ? 'تم تمديد المؤقت بـ 5 دقائق إضافية!' : 'Extended timer by 5 extra minutes!', 'success');
-  };
-
-  // Fetch task subtasks on mount or when activePomodoro changes
+  // Clean synthetic ambient audio controller
   useEffect(() => {
-    const taskId = params.taskId || activePomodoro?.id;
-    if (taskId) {
-      const fetchTaskDetails = async () => {
+    const stopAmbient = () => {
+      if (ambientNodeRef.current) {
         try {
-          const { data, error } = await supabase
-            .from('tasks')
-            .select('*, subtasks (*)')
-            .eq('id', taskId)
-            .single();
-          if (data) {
-            setTaskDetails(data);
-            // If activePomodoro wasn't set, set it now
-            if (!activePomodoro) {
-              setActivePomodoro(data);
-            }
+          const { source, gain } = ambientNodeRef.current;
+          const ctx = ambientCtxRef.current;
+          if (ctx) {
+            gain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
           }
-        } catch (e) {
-          console.error("Error fetching task details for Pomodoro view:", e);
-        }
-      };
-      fetchTaskDetails();
-    }
-  }, [params.taskId, activePomodoro?.id]);
+          setTimeout(() => {
+            try {
+              source.stop();
+              source.disconnect();
+            } catch {}
+          }, 220);
+        } catch {}
+        ambientNodeRef.current = null;
+      }
+    };
 
-  // Handle activePomodoro default construct
-  useEffect(() => {
-    if (!activePomodoro) {
-      const defaultTitle = language === 'ar' ? 'جلسة تركيز نشطة' : 'Active Focus Session';
-      setActivePomodoro({
-        id: params.taskId,
-        title: defaultTitle,
-        estimated_min: 25
-      });
-      const durationSecs = pomodoroMode === 'stopwatch' ? 0 : sessionLength * 60;
-      setPomodoroTime(durationSecs);
-      setInitialPomodoroTime(durationSecs);
-      setIsPomodoroRunning(false);
-      setPomodoroPhase('focus');
-    }
-    setIsPomodoroMinimized(false);
-  }, [params.taskId, activePomodoro, pomodoroMode]);
-
-  // Handle Subtask toggle
-  const handleToggleSubtask = async (subtaskId: string, completed: boolean) => {
-    if (!taskDetails) return;
-    
-    // Optimistic UI update
-    const updatedSubtasks = (taskDetails.subtasks || []).map((st: any) =>
-      st.id === subtaskId ? { ...st, completed } : st
-    );
-    setTaskDetails({ ...taskDetails, subtasks: updatedSubtasks });
-
-    // Play spell sound
-    if (completed) {
-      import("../lib/audio-magic").then(m => m.playCastSpellSound()).catch(() => {});
+    if (ambient === 'off' || soundMuted) {
+      stopAmbient();
+      return;
     }
 
     try {
-      const { error } = await supabase
-        .from('tasks')
-        .update({ subtasks: updatedSubtasks })
-        .eq('id', taskDetails.id);
-      
-      if (error) {
-        addNotification(language === 'ar' ? 'فشل تحديث المهمة الفرعية' : 'Failed to update subtask', 'error');
-        // Rollback
-        const rollbackSubtasks = (taskDetails.subtasks || []).map((st: any) =>
-          st.id === subtaskId ? { ...st, completed: !completed } : st
-        );
-        setTaskDetails({ ...taskDetails, subtasks: rollbackSubtasks });
-      } else {
-        addNotification(language === 'ar' ? 'تم تحديث المهمة الفرعية بنجاح' : 'Subtask updated successfully', 'success');
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!ambientCtxRef.current || ambientCtxRef.current.state === 'closed') {
+        ambientCtxRef.current = new AudioCtx();
       }
-    } catch (e) {
-      console.error(e);
-    }
-  };
+      const ctx = ambientCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      stopAmbient();
+      const graph = createAmbientGraph(ctx, ambient);
+      graph.gain.gain.setTargetAtTime(ambientVolume, ctx.currentTime, 0.25);
+      ambientNodeRef.current = graph;
+    } catch {}
 
-  // Sync custom estimated duration if less than session length
+    return stopAmbient;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ambient, soundMuted]);
+
   useEffect(() => {
-    if (taskDetails && pomodoroMode !== 'stopwatch' && !isPomodoroRunning) {
-      const estMin = taskDetails.estimated_min;
-      const prefLength = sessionLength;
-      if (estMin && estMin > 0 && estMin < prefLength) {
-        const estSecs = estMin * 60;
-        setPomodoroTime(estSecs);
-        setInitialPomodoroTime(estSecs);
-      }
+    if (ambientNodeRef.current && ambientCtxRef.current && !soundMuted) {
+      ambientNodeRef.current.gain.gain.setTargetAtTime(
+        ambientVolume,
+        ambientCtxRef.current.currentTime,
+        0.1,
+      );
     }
-  }, [taskDetails, pomodoroMode, sessionLength, isPomodoroRunning]);
+  }, [ambientVolume, soundMuted]);
 
-  // Toggle Standard Session Length (25 vs 50 minutes)
-  const handleSessionLengthChange = (length: number) => {
-    if (isPomodoroRunning) {
-      if (!confirm(language === 'ar' ? 'الجلسة جارية حالياً. هل تريد تغيير المدة وإعادة تعيين المؤقت؟' : 'A session is running. Do you want to change duration and reset the timer?')) {
+  // Task selection & quick creator
+  const [selectedTaskId, setSelectedTaskId] = useState<string>(
+    params.taskId || activePomodoro?.id || '',
+  );
+  const [subtasks, setSubtasks] = useState<any[]>([]);
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskEstMins, setNewTaskEstMins] = useState<number>(25);
+  const [newTaskPriority, setNewTaskPriority] = useState<'low' | 'medium' | 'high'>('medium');
+
+  // Real DB stats
+  const [todaySessions, setTodaySessions] = useState<number>(0);
+  const [todayMinutes, setTodayMinutes] = useState<number>(0);
+  const [weekMinutes, setWeekMinutes] = useState<number>(0);
+  const [statsLoading, setStatsLoading] = useState(true);
+
+  const loadRealStats = useCallback(async () => {
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) {
+        setStatsLoading(false);
         return;
       }
+
+      const startOfWeek = new Date();
+      startOfWeek.setDate(startOfWeek.getDate() - 6);
+      startOfWeek.setHours(0, 0, 0, 0);
+
+      const { data, error } = await supabase
+        .from('pomodoro_sessions')
+        .select('duration_minutes, duration_min, completed_at')
+        .eq('user_id', user.id)
+        .gte('completed_at', startOfWeek.toISOString());
+
+      if (!error && Array.isArray(data)) {
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+
+        let tCount = 0;
+        let tMins = 0;
+        let wMins = 0;
+
+        data.forEach((row: any) => {
+          const mins = Number(row.duration_minutes ?? row.duration_min) || 0;
+          wMins += mins;
+          if (row.completed_at && new Date(row.completed_at) >= todayStart) {
+            tCount += 1;
+            tMins += mins;
+          }
+        });
+
+        setTodaySessions(tCount);
+        setTodayMinutes(Math.round(tMins));
+        setWeekMinutes(Math.round(wMins));
+      }
+    } catch (err) {
+      console.warn('Could not load Pomodoro stats:', err);
+    } finally {
+      setStatsLoading(false);
     }
-    setSessionLength(length);
-    localStorage.setItem('pomodoroSessionLength', String(length));
-    
-    if (pomodoroMode !== 'stopwatch') {
-      const focusSecs = length * 60;
-      setPomodoroTime(focusSecs);
-      setInitialPomodoroTime(focusSecs);
+  }, []);
+
+  useEffect(() => {
+    loadRealStats();
+  }, [loadRealStats]);
+
+  // Normalize any legacy 'timer' string immediately
+  useEffect(() => {
+    if ((pomodoroMode as string) !== 'countdown' && pomodoroMode !== 'stopwatch') {
+      setPomodoroMode('countdown');
+      localStorage.setItem('pomodoro_mode', 'countdown');
+    }
+    if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && (pomodoroTime <= 0 || initialPomodoroTime <= 0)) {
+      const secs = focusMins * 60;
+      localStorage.removeItem('pomodoro_end_timestamp');
+      setPomodoroTime(secs);
+      setInitialPomodoroTime(secs);
+      setPomodoroPhase('focus');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (params.taskId) {
+      setSelectedTaskId(params.taskId);
+    } else if (!selectedTaskId && pendingTasks.length > 0) {
+      setSelectedTaskId(pendingTasks[0].id);
+    }
+  }, [params.taskId, pendingTasks, selectedTaskId]);
+
+  const activeTask = useMemo(() => {
+    if (!selectedTaskId) return null;
+    return (allTasks || []).find((t: any) => t.id === selectedTaskId) || null;
+  }, [allTasks, selectedTaskId]);
+
+  useEffect(() => {
+    if (activeTask && activePomodoro?.id !== activeTask.id) {
+      setActivePomodoro({
+        id: activeTask.id,
+        title: activeTask.title,
+        project_id: activeTask.project_id,
+        estimated_min: activeTask.estimated_min || focusMins,
+      });
+    }
+  }, [activeTask, activePomodoro?.id, focusMins, setActivePomodoro]);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchSubs = async () => {
+      if (!selectedTaskId) {
+        if (mounted) setSubtasks([]);
+        return;
+      }
+      const { data, error } = await supabase
+        .from('subtasks')
+        .select('*')
+        .eq('task_id', selectedTaskId)
+        .order('id', { ascending: true });
+      if (!error && Array.isArray(data) && mounted) {
+        setSubtasks(data);
+      }
+    };
+    fetchSubs();
+    return () => {
+      mounted = false;
+    };
+  }, [selectedTaskId]);
+
+  const currentPhase: TimerPhase =
+    pomodoroPhase === 'break'
+      ? 'short-break'
+      : pomodoroPhase === 'long-break'
+        ? 'long-break'
+        : 'focus';
+
+  // Live tab title sync
+  useEffect(() => {
+    const prevTitle = document.title;
+    const phaseLabel =
+      pomodoroMode === 'stopwatch'
+        ? isAr ? 'عداد مفتوح' : 'Stopwatch'
+        : currentPhase === 'focus'
+          ? isAr ? 'وقت التركيز' : 'Focus'
+          : currentPhase === 'short-break'
+            ? isAr ? 'استراحة قصيرة' : 'Short Break'
+            : isAr ? 'استراحة طويلة' : 'Long Break';
+
+    document.title = `${formatSeconds(pomodoroTime)} — ${phaseLabel}`;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [pomodoroTime, currentPhase, pomodoroMode, isAr]);
+
+  const persistSettings = (next: {
+    focus?: number;
+    short?: number;
+    long?: number;
+    interval?: number;
+    autoBreaks?: boolean;
+    autoFocus?: boolean;
+    tick?: boolean;
+  }) => {
+    if (next.focus !== undefined) {
+      const val = Math.max(1, Math.min(180, Math.round(next.focus)));
+      setFocusMins(val);
+      localStorage.setItem('pomodoroSessionLength', String(val));
+      if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'focus') {
+        localStorage.removeItem('pomodoro_end_timestamp');
+        setPomodoroTime(val * 60);
+        setInitialPomodoroTime(val * 60);
+      }
+    }
+    if (next.short !== undefined) {
+      const val = Math.max(1, Math.min(60, Math.round(next.short)));
+      setShortBreakMins(val);
+      localStorage.setItem('pomodoro_short_break', String(val));
+      if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'short-break') {
+        localStorage.removeItem('pomodoro_end_timestamp');
+        setPomodoroTime(val * 60);
+        setInitialPomodoroTime(val * 60);
+      }
+    }
+    if (next.long !== undefined) {
+      const val = Math.max(1, Math.min(90, Math.round(next.long)));
+      setLongBreakMins(val);
+      localStorage.setItem('pomodoro_long_break', String(val));
+      if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'long-break') {
+        localStorage.removeItem('pomodoro_end_timestamp');
+        setPomodoroTime(val * 60);
+        setInitialPomodoroTime(val * 60);
+      }
+    }
+    if (next.interval !== undefined) {
+      const val = Math.max(2, Math.min(12, Math.round(next.interval)));
+      setLongBreakInterval(val);
+      localStorage.setItem('pomodoro_long_interval', String(val));
+    }
+    if (next.autoBreaks !== undefined) {
+      setAutoStartBreaks(next.autoBreaks);
+      localStorage.setItem('pomodoro_auto_breaks', String(next.autoBreaks));
+    }
+    if (next.autoFocus !== undefined) {
+      setAutoStartFocus(next.autoFocus);
+      localStorage.setItem('pomodoro_auto_focus', String(next.autoFocus));
+    }
+    if (next.tick !== undefined) {
+      setTickSoundEnabled(next.tick);
+      localStorage.setItem('pomodoro_tick_enabled', String(next.tick));
+    }
+  };
+
+  const getPhaseMinutes = (phase: TimerPhase) =>
+    phase === 'focus' ? focusMins : phase === 'short-break' ? shortBreakMins : longBreakMins;
+
+  const switchPhase = useCallback(
+    (phase: TimerPhase) => {
+      localStorage.removeItem('pomodoro_end_timestamp');
+      localStorage.removeItem('pomodoro_start_timestamp');
+      localStorage.setItem('pomodoro_mode', 'countdown');
+      setPomodoroMode('countdown');
       setIsPomodoroRunning(false);
+      setPomodoroPhase(
+        phase === 'short-break' ? 'break' : phase === 'long-break' ? 'long-break' : 'focus',
+      );
+      const mins =
+        phase === 'focus' ? focusMins : phase === 'short-break' ? shortBreakMins : longBreakMins;
+      const secs = mins * 60;
+      setPomodoroTime(secs);
+      setInitialPomodoroTime(secs);
+    },
+    [
+      focusMins,
+      shortBreakMins,
+      longBreakMins,
+      setPomodoroMode,
+      setIsPomodoroRunning,
+      setPomodoroPhase,
+      setPomodoroTime,
+      setInitialPomodoroTime,
+    ],
+  );
+
+  const handleSelectStopwatch = () => {
+    localStorage.removeItem('pomodoro_end_timestamp');
+    localStorage.removeItem('pomodoro_start_timestamp');
+    localStorage.setItem('pomodoro_mode', 'stopwatch');
+    setIsPomodoroRunning(false);
+    setPomodoroMode('stopwatch');
+    setPomodoroPhase('focus');
+    setPomodoroTime(0);
+    setInitialPomodoroTime(0);
+  };
+
+  const handleStartPause = useCallback(() => {
+    if (isPomodoroRunning) {
+      localStorage.removeItem('pomodoro_end_timestamp');
+      localStorage.removeItem('pomodoro_start_timestamp');
+      localStorage.setItem('pomodoro_is_running', 'false');
+      setIsPomodoroRunning(false);
+      return;
     }
-    addNotification(
-      language === 'ar' 
-        ? `تم تحديد مدة الجلسة لتكون ${length} دقيقة` 
-        : `Session duration set to ${length} minutes`, 
-      'success'
+
+    // Unlock Web Audio right inside user gesture so tick-tock & chime play immediately
+    unlockPomodoroAudio();
+
+    if (pomodoroMode === 'stopwatch') {
+      localStorage.setItem('pomodoro_mode', 'stopwatch');
+      localStorage.removeItem('pomodoro_end_timestamp');
+      localStorage.setItem('pomodoro_start_timestamp', String(Date.now() - pomodoroTime * 1000));
+    } else {
+      const safeSecs = pomodoroTime > 0 ? pomodoroTime : getPhaseMinutes(currentPhase) * 60;
+      if (pomodoroTime <= 0) {
+        setPomodoroTime(safeSecs);
+        setInitialPomodoroTime(safeSecs);
+      }
+      localStorage.setItem('pomodoro_mode', 'countdown');
+      setPomodoroMode('countdown');
+      localStorage.removeItem('pomodoro_start_timestamp');
+      localStorage.setItem('pomodoro_end_timestamp', String(Date.now() + safeSecs * 1000));
+    }
+    localStorage.setItem('pomodoro_is_running', 'true');
+    setIsPomodoroRunning(true);
+  }, [
+    isPomodoroRunning,
+    pomodoroMode,
+    pomodoroTime,
+    currentPhase,
+    focusMins,
+    shortBreakMins,
+    longBreakMins,
+    setIsPomodoroRunning,
+    setPomodoroMode,
+    setPomodoroTime,
+    setInitialPomodoroTime,
+  ]);
+
+  const handleReset = useCallback(() => {
+    localStorage.removeItem('pomodoro_end_timestamp');
+    localStorage.removeItem('pomodoro_start_timestamp');
+    localStorage.setItem('pomodoro_is_running', 'false');
+    setIsPomodoroRunning(false);
+    if (pomodoroMode === 'stopwatch') {
+      setPomodoroTime(0);
+    } else {
+      const mins = getPhaseMinutes(currentPhase);
+      setPomodoroTime(mins * 60);
+      setInitialPomodoroTime(mins * 60);
+    }
+  }, [
+    pomodoroMode,
+    currentPhase,
+    focusMins,
+    shortBreakMins,
+    longBreakMins,
+    setIsPomodoroRunning,
+    setPomodoroTime,
+    setInitialPomodoroTime,
+  ]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showSettings) setShowSettings(false);
+        else if (showBgPicker) setShowBgPicker(false);
+        else if (zenMode) setZenMode(false);
+        return;
+      }
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || showSettings) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleStartPause();
+      } else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
+        handleReset();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleStartPause, handleReset, showSettings, zenMode]);
+
+  const handleFinishSession = async () => {
+    localStorage.removeItem('pomodoro_end_timestamp');
+    localStorage.removeItem('pomodoro_start_timestamp');
+    setIsPomodoroRunning(false);
+
+    if (pomodoroMode === 'stopwatch') {
+      if (pomodoroTime < 15) {
+        addNotification(isAr ? 'المدة قصيرة جداً للحفظ.' : 'Session too short to log.', 'info');
+        return;
+      }
+      const mins = Math.max(1, Math.round(pomodoroTime / 60));
+      await handleSaveStopwatchSession?.();
+      addNotification(
+        isAr ? `تم حفظ جلسة تركيز (${mins} دقيقة)` : `Logged ${mins}m focus session`,
+        'success',
+      );
+      setPomodoroTime(0);
+      loadRealStats();
+      return;
+    }
+
+    if (currentPhase === 'focus') {
+      const elapsedSec = Math.max(0, initialPomodoroTime - pomodoroTime);
+      const elapsedMins = elapsedSec >= 60 ? Math.round(elapsedSec / 60) : focusMins;
+      const confirmLog = await requestConfirm({
+        title: isAr ? 'إنهاء وحفظ الجلسة' : 'Complete & log session',
+        message: isAr
+          ? `هل تريد تسجيل ${elapsedMins} دقيقة تركيز في إحصائياتك والانتقال للاستراحة؟`
+          : `Log ${elapsedMins} minutes of focus and move to your break?`,
+        confirmText: isAr ? 'حفظ وانتقال' : 'Log & break',
+        cancelText: isAr ? 'إلغاء' : 'Cancel',
+      });
+      if (!confirmLog) return;
+
+      recordSession(
+        { task_id: activeTask?.id, duration_minutes: elapsedMins },
+        {
+          onSuccess: () => {
+            addNotification(
+              isAr ? `عاش! تم حفظ ${elapsedMins} دقيقة تركيز` : `Great work! Logged ${elapsedMins}m focus`,
+              'success',
+            );
+            loadRealStats();
+            const nextCount = todaySessions + 1;
+            const nextPhase: TimerPhase =
+              nextCount % longBreakInterval === 0 ? 'long-break' : 'short-break';
+            switchPhase(nextPhase);
+          },
+          onError: () => {
+            addNotification(isAr ? 'تعذر حفظ الجلسة' : 'Could not save session', 'error');
+          },
+        },
+      );
+    } else {
+      switchPhase('focus');
+    }
+  };
+
+  const handleCompleteActiveTask = async () => {
+    if (!activeTask) return;
+    const ok = await requestConfirm({
+      title: isAr ? 'إنجاز المهمة' : 'Complete task',
+      message: isAr
+        ? `تحديد "${activeTask.title}" كمكتملة؟`
+        : `Mark "${activeTask.title}" as done?`,
+      confirmText: isAr ? 'نعم، تم' : 'Mark done',
+      cancelText: isAr ? 'إلغاء' : 'Cancel',
+    });
+    if (!ok) return;
+
+    updateTask(
+      { id: activeTask.id, data: { status: 'done' } },
+      {
+        onSuccess: () => {
+          addNotification(isAr ? 'مبروك! تم إنجاز المهمة' : 'Task completed!', 'success');
+          refetchTasks();
+          const next = pendingTasks.find((t: any) => t.id !== activeTask.id);
+          setSelectedTaskId(next?.id || '');
+        },
+      },
     );
   };
 
-  const handleSkip = () => {
-    if (pomodoroPhase === 'focus') {
-      setPomodoroPhase('break');
-      const breakSecs = 5 * 60;
-      setPomodoroTime(breakSecs);
-      setInitialPomodoroTime(breakSecs);
-      addNotification(language === 'ar' ? 'تم تخطي جلسة التركيز إلى الاستراحة' : 'Focus session skipped to Break', 'info');
-    } else {
-      setPomodoroPhase('focus');
-      const focusSecs = sessionLength * 60;
-      setPomodoroTime(focusSecs);
-      setInitialPomodoroTime(focusSecs);
-      addNotification(language === 'ar' ? 'بدأت جلسة تركيز جديدة' : 'New focus session started', 'info');
+  const handleCreateQuickTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newTaskTitle.trim();
+    if (!title) return;
+
+    createTask(
+      {
+        data: {
+          title,
+          estimated_min: Math.max(5, Math.min(480, Number(newTaskEstMins) || 25)),
+          priority: newTaskPriority,
+          status: 'todo',
+        },
+      },
+      {
+        onSuccess: (created: any) => {
+          setNewTaskTitle('');
+          setNewTaskEstMins(25);
+          setShowAddTask(false);
+          refetchTasks();
+          if (created?.id) setSelectedTaskId(created.id);
+          addNotification(
+            isAr ? 'تمت إضافة المهمة بنجاح' : 'Task added to your focus queue',
+            'success',
+          );
+        },
+        onError: () => {
+          addNotification(isAr ? 'تعذر إضافة المهمة' : 'Could not create task', 'error');
+        },
+      },
+    );
+  };
+
+  const handleToggleSubtask = async (sub: any) => {
+    const nextDone = !sub.is_done;
+    setSubtasks((prev) =>
+      prev.map((s) => (s.id === sub.id ? { ...s, is_done: nextDone } : s)),
+    );
+    const { error } = await supabase
+      .from('subtasks')
+      .update({ is_done: nextDone })
+      .eq('id', sub.id);
+    if (error) {
+      setSubtasks((prev) =>
+        prev.map((s) => (s.id === sub.id ? { ...s, is_done: !nextDone } : s)),
+      );
     }
   };
 
-  // Manual background cycle
-  const cycleBackground = () => {
-    const nextIdx = (bgIndex + 1) % CITY_BACKGROUNDS.length;
-    setBgIndex(nextIdx);
+  const handleAddSubtask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTaskId || !newSubtaskTitle.trim()) return;
+    const title = newSubtaskTitle.trim();
+    setNewSubtaskTitle('');
+    const { data, error } = await supabase
+      .from('subtasks')
+      .insert({ task_id: selectedTaskId, title, is_done: false })
+      .select()
+      .single();
+    if (!error && data) {
+      setSubtasks((prev) => [...prev, data]);
+    }
   };
 
-  const minutes = String(Math.floor(pomodoroTime / 60)).padStart(2, '0');
-  const seconds = String(pomodoroTime % 60).padStart(2, '0');
-  const elapsedMins = pomodoroMode === 'stopwatch' 
-    ? Math.floor(pomodoroTime / 60) 
-    : Math.floor((initialPomodoroTime - pomodoroTime) / 60);
+  // Phase color harmoniously tuned to Mood 1 / Mood 2 / Classic + Light/Dark
+  const phaseColor = useMemo(() => {
+    const p = pomodoroMode === 'stopwatch' ? 'focus' : currentPhase;
+    if (p === 'short-break') {
+      return isDark ? '#7ec9b0' : isJournal ? '#6b9c75' : '#3d8b7d';
+    }
+    if (p === 'long-break') {
+      return isDark ? '#8bb4e8' : isJournal ? '#5c8ec9' : '#4a7ab5';
+    }
+    return isJournal
+      ? isDark ? '#e4939e' : '#c96f7b'
+      : isGarden
+        ? isDark ? '#c89b6d' : '#8f6b47'
+        : baseAccent;
+  }, [pomodoroMode, currentPhase, isDark, isJournal, isGarden, baseAccent]);
 
-  const totalAccumulatedMins = (taskDetails?.spent_min || 0) + elapsedMins;
-  const estimatedMins = taskDetails?.estimated_min || 45;
-  const isOvertime = totalAccumulatedMins > estimatedMins;
-  const progress = pomodoroMode === 'stopwatch'
-    ? (pomodoroTime % 60) / 60
-    : (initialPomodoroTime > 0 ? (1 - pomodoroTime / initialPomodoroTime) : 0);
-  const circumference = 2 * Math.PI * 110;
-  const dashOffset = circumference * (1 - progress);
+  const softPhaseBg = `${phaseColor}${isDark ? '24' : '16'}`;
+  const trackColor = isDark ? 'rgba(255,255,255,0.08)' : isJournal ? 'rgba(201,111,123,0.13)' : 'rgba(15,23,42,0.07)';
 
-  // Calculations for total sessions
-  const taskEstMin = taskDetails?.estimated_min || activePomodoro?.estimated_min || 25;
-  const calculatedTotalSessions = Math.ceil(taskEstMin / sessionLength);
+  // Precision dial geometry
+  const dialSize = 316;
+  const stroke = 11;
+  const radius = (dialSize - stroke * 2 - 22) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const progress =
+    pomodoroMode === 'stopwatch'
+      ? Math.min(1, (pomodoroTime % 60) / 60)
+      : initialPomodoroTime > 0
+        ? Math.max(0, Math.min(1, (initialPomodoroTime - pomodoroTime) / initialPomodoroTime))
+        : 0;
+  const dashOffset = circumference - progress * circumference;
 
-  const currentBg = CITY_BACKGROUNDS[bgIndex];
+  // Orbiting glowing dot angle on SVG circle
+  const angleRad = progress * 2 * Math.PI - Math.PI / 2;
+  const orbX = dialSize / 2 + radius * Math.cos(angleRad);
+  const orbY = dialSize / 2 + radius * Math.sin(angleRad);
+
+  // Projected end clock time
+  const projectedEnd = useMemo(() => {
+    if (pomodoroMode === 'stopwatch' || pomodoroTime <= 0) return null;
+    const endDate = new Date(Date.now() + pomodoroTime * 1000);
+    return endDate.toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }, [pomodoroMode, pomodoroTime, isAr]);
+
+  const doneSubsCount = subtasks.filter((s) => s.is_done).length;
+  const cycleFilled = todaySessions % longBreakInterval;
+  const cardRadius = isJournal ? 'rounded-[32px]' : 'rounded-[28px]';
+  const headingFont = isJournal
+    ? 'journal-serif'
+    : isGarden
+      ? 'mood-serif'
+      : 'font-display';
+
+  const tickMarks = useMemo(() => Array.from({ length: 60 }, (_, i) => i), []);
+
+  const taskProgress =
+    activeTask?.estimated_min > 0
+      ? Math.min(1, (Number(activeTask.spent_min) || 0) / Number(activeTask.estimated_min))
+      : subtasks.length > 0
+        ? doneSubsCount / subtasks.length
+        : 0;
+
+  const activeBg = BG_DESIGNS.find((d) => d.id === bgDesign) || BG_DESIGNS[0];
+  const hasPhotoBg = Boolean(activeBg.image);
+  const isCustomDarkBg = bgDesign === 'aurora' || bgDesign === 'rainy' || bgDesign === 'gradient';
+
+  // Sync live state into open Floating Picture-in-Picture window
+  useEffect(() => {
+    if (pipRef.current) {
+      pipRef.current.update({
+        timeText: formatSeconds(pomodoroTime),
+        phaseLabel:
+          pomodoroMode === 'stopwatch'
+            ? isAr ? 'عداد مفتوح' : 'Stopwatch'
+            : currentPhase === 'focus'
+              ? isAr ? 'وقت التركيز' : 'Deep Focus'
+              : currentPhase === 'short-break'
+                ? isAr ? 'استراحة قصيرة' : 'Short Break'
+                : isAr ? 'استراحة طويلة' : 'Long Break',
+        taskTitle: activeTask?.title || (isAr ? 'جلسة تركيز حرة' : 'Focus session'),
+        progress,
+        isRunning: isPomodoroRunning,
+        accentColor: phaseColor,
+        isDark: isDark || isCustomDarkBg,
+      });
+    }
+  }, [pomodoroTime, pomodoroMode, currentPhase, activeTask?.title, progress, isPomodoroRunning, phaseColor, isDark, isCustomDarkBg, isAr]);
+
+  const handleToggleFloatingPiP = async () => {
+    if (pipRef.current) {
+      pipRef.current.close();
+      pipRef.current = null;
+      setIsPiPOpen(false);
+      return;
+    }
+    const ctrl = await openFloatingPomodoroWindow(
+      {
+        timeText: formatSeconds(pomodoroTime),
+        phaseLabel:
+          pomodoroMode === 'stopwatch'
+            ? isAr ? 'عداد مفتوح' : 'Stopwatch'
+            : currentPhase === 'focus'
+              ? isAr ? 'وقت التركيز' : 'Deep Focus'
+              : currentPhase === 'short-break'
+                ? isAr ? 'استراحة قصيرة' : 'Short Break'
+                : isAr ? 'استراحة طويلة' : 'Long Break',
+        taskTitle: activeTask?.title || (isAr ? 'جلسة تركيز حرة' : 'Focus session'),
+        progress,
+        isRunning: isPomodoroRunning,
+        accentColor: phaseColor,
+        isDark: isDark || isCustomDarkBg,
+      },
+      {
+        onToggleRun: handleStartPause,
+        onReset: handleReset,
+        onClose: () => {
+          pipRef.current = null;
+          setIsPiPOpen(false);
+        },
+      },
+    );
+    if (ctrl) {
+      pipRef.current = ctrl;
+      setIsPiPOpen(true);
+      addNotification(
+        isAr ? 'تم فتح نافذة المؤقت العائمة فوق التطبيقات!' : 'Floating timer window opened above other apps!',
+        'success',
+      );
+    } else {
+      addNotification(
+        isAr
+          ? 'افتح التطبيق في تبويب متصفح مستقل لتفعيل النافذة العائمة فوق باقي التطبيقات، أو استخدم زر التصغير.'
+          : 'Open the app in its own browser tab for desktop floating window, or use Minimize inside the app.',
+        'info',
+      );
+    }
+  };
+
+  const handleMinimizeToInApp = () => {
+    if (!activePomodoro) {
+      setActivePomodoro({
+        id: activeTask?.id || 'focus-session',
+        title: activeTask?.title || (isAr ? 'جلسة تركيز حرة' : 'Open Focus Session'),
+        estimated_min: focusMins,
+      });
+    }
+    setLocation('/dashboard');
+  };
+
+  const cardSurfaceClass = hasPhotoBg || bgDesign === 'gradient'
+    ? 'bg-bg-card/88 backdrop-blur-xl border-white/25 dark:border-white/12'
+    : 'bg-bg-card border-border';
 
   return (
-    <div 
-      className="min-h-screen w-full overflow-y-auto flex flex-col justify-between p-4 md:p-6 bg-cover bg-center transition-all duration-1000 relative font-sans text-white"
-      style={{ backgroundImage: `url(${currentBg.url})` }}
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      className={`min-h-screen relative overflow-x-clip flex flex-col text-text-primary transition-colors duration-500 ${
+        isJournal && bgDesign === 'mood' ? 'bg-transparent' : 'bg-bg-primary'
+      }`}
     >
-      {/* Dark gorgeous gradient overlay over image to ensure contrast */}
-      <div className="absolute inset-0 bg-slate-950/65 backdrop-blur-[3px] z-0" />
-
-      {/* Floating Exit/Return header */}
-      <div className="flex items-center justify-between z-10 w-full relative">
-        <button 
-          onClick={() => {
-            setIsPomodoroMinimized(true);
-            setLocation('/tasks');
+      {/* Selected Studio Background Wallpaper or Calm Aura */}
+      {hasPhotoBg ? (
+        <>
+          <div
+            className="pointer-events-none fixed inset-0 -z-20 bg-cover bg-center bg-no-repeat scale-[1.01] transition-all duration-700"
+            style={{ backgroundImage: `url(${activeBg.image})` }}
+          />
+          <div
+            className="pointer-events-none fixed inset-0 -z-10 transition-colors duration-500"
+            style={{
+              background: isCustomDarkBg
+                ? isDark
+                  ? 'linear-gradient(180deg, rgba(10,12,20,0.48), rgba(10,12,20,0.62))'
+                  : 'linear-gradient(180deg, rgba(14,18,28,0.28), rgba(14,18,28,0.45))'
+                : isDark
+                  ? 'linear-gradient(180deg, rgba(18,16,15,0.68), rgba(18,16,15,0.78))'
+                  : 'linear-gradient(180deg, rgba(255,252,248,0.34), rgba(255,252,248,0.48))',
+            }}
+          />
+        </>
+      ) : bgDesign === 'gradient' ? (
+        <div
+          className="pointer-events-none fixed inset-0 -z-10 transition-all duration-700"
+          style={{
+            background: isDark
+              ? 'radial-gradient(circle at 20% 20%, #2a3457 0%, #161826 48%, #0f1722 100%)'
+              : 'radial-gradient(circle at 18% 18%, #e4e9fb 0%, #f5e6ea 48%, #dfeff0 100%)',
           }}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/10 transition-all shadow-lg active:scale-95 text-white text-xs font-bold"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{language === 'ar' ? 'العودة للمهام' : 'Return to Tasks'}</span>
-        </button>
+        />
+      ) : (
+        <div
+          className="pointer-events-none fixed inset-0 -z-10 transition-all duration-1000"
+          style={{
+            background: isJournal
+              ? `radial-gradient(ellipse 68% 55% at 50% 18%, ${phaseColor}${isDark ? '18' : '14'}, transparent 72%)`
+              : isGarden
+                ? `radial-gradient(ellipse 72% 58% at 50% 16%, ${phaseColor}${isDark ? '1c' : '18'}, transparent 70%), radial-gradient(ellipse 50% 40% at 88% 85%, ${phaseColor}${isDark ? '10' : '0c'}, transparent 70%)`
+                : `radial-gradient(ellipse 68% 52% at 50% 12%, ${phaseColor}${isDark ? '22' : '18'}, transparent 68%), radial-gradient(ellipse 46% 38% at 82% 86%, ${phaseColor}${isDark ? '12' : '0d'}, transparent 72%)`,
+          }}
+        />
+      )}
 
-        <div className="flex items-center gap-2">
-          {/* Cycle background button */}
+      {/* Sleek Floating Top Bar (Responsive for Mobile 360px+) */}
+      <header className="w-full max-w-6xl mx-auto px-3 sm:px-8 py-3.5 sm:h-20 flex items-center justify-between gap-2 relative z-30">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
-            onClick={cycleBackground}
-            className="flex items-center gap-1.5 px-3 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/10 transition-all text-white text-xs font-bold shadow-md"
-            title={language === 'ar' ? 'تغيير معالم المدينة الخلفية' : 'Change City Background'}
+            type="button"
+            onClick={() => setLocation('/tasks')}
+            className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-xs font-bold text-text-secondary hover:text-text-primary transition-all cursor-pointer shrink-0`}
           >
-            <Image className="w-4 h-4" />
-            <span className="hidden sm:inline">{language === 'ar' ? 'تغيير الخلفية' : 'Cycle Scenery'}</span>
+            <BackArrow className="w-4 h-4" />
+            <span className="hidden xs:inline">{isAr ? 'رجوع' : 'Exit'}</span>
           </button>
 
-          {/* Sound Muted toggle */}
-          <button 
+          <button
+            type="button"
+            onClick={handleMinimizeToInApp}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-xs font-semibold text-text-secondary hover:text-text-primary transition-all cursor-pointer shrink-0`}
+            title={isAr ? 'تصغير كمؤقت عائم داخل الموقع' : 'Minimize to floating widget'}
+          >
+            <Shrink className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{isAr ? 'تصغير' : 'Mini'}</span>
+          </button>
+        </div>
+
+        {/* Center Brand / Mood Label */}
+        <div className={`hidden lg:flex items-center gap-2 px-4 py-1.5 rounded-full ${cardSurfaceClass} border text-xs font-semibold text-text-secondary`}>
+          <span
+            className="w-2 h-2 rounded-full transition-colors"
+            style={{ backgroundColor: phaseColor }}
+          />
+          <span className={`${headingFont} text-text-primary font-semibold`}>
+            {isAr ? 'استوديو التركيز' : 'Focus Studio'}
+          </span>
+          <span className="opacity-40">·</span>
+          <span>{isAr ? activeBg.nameAr : activeBg.nameEn}</span>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 relative">
+          {/* Background Design Picker */}
+          <button
+            type="button"
+            onClick={() => setShowBgPicker((v) => !v)}
+            className={`inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-xs font-semibold text-text-secondary hover:text-text-primary transition-all cursor-pointer`}
+            title={isAr ? 'تغيير خلفية البومودورو' : 'Change background'}
+            aria-label={isAr ? 'تغيير خلفية البومودورو' : 'Change background'}
+          >
+            <ImageIcon className="w-4 h-4" />
+            <span className="hidden sm:inline">{isAr ? 'الخلفية' : 'Backdrop'}</span>
+          </button>
+
+          {/* Pop-out Out-of-Browser Picture-in-Picture Button */}
+          <button
+            type="button"
+            onClick={handleToggleFloatingPiP}
+            className={`p-2 sm:p-2.5 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] transition-all cursor-pointer ${
+              isPiPOpen ? 'text-white border-transparent' : 'text-text-secondary hover:text-text-primary'
+            }`}
+            style={isPiPOpen ? { backgroundColor: phaseColor } : undefined}
+            title={isAr ? 'نافذة عائمة خارج المتصفح' : 'Float outside browser'}
+            aria-label={isAr ? 'نافذة عائمة خارج المتصفح' : 'Float outside browser'}
+          >
+            <PictureInPicture2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setZenMode((v) => !v)}
+            className={`hidden sm:inline-flex p-2.5 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-text-secondary hover:text-text-primary transition-all cursor-pointer`}
+            title={zenMode ? (isAr ? 'إظهار المهام' : 'Show tasks') : isAr ? 'وضع التركيز الصافي' : 'Zen mode'}
+          >
+            {zenMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className={`p-2 sm:p-2.5 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-text-secondary hover:text-text-primary transition-all cursor-pointer`}
+            aria-label={isAr ? 'إعدادات المؤقت' : 'Timer settings'}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSoundMuted(!soundMuted)}
-            className={`p-2.5 rounded-2xl border transition-all ${soundMuted ? 'bg-red-500/20 border-red-500/30 text-red-300' : 'bg-white/10 border-white/10 text-white'} shadow-md hover:scale-105`}
-            title={soundMuted ? (language === 'ar' ? 'تشغيل الصوت' : 'Unmute Sound') : (language === 'ar' ? 'كتم الصوت' : 'Mute Sound')}
+            className={`p-2 sm:p-2.5 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-text-secondary hover:text-text-primary transition-all cursor-pointer`}
+            aria-label={soundMuted ? 'Unmute sound' : 'Mute sound'}
           >
             {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
+
+          <button
+            type="button"
+            onClick={toggleMode}
+            className={`p-2 sm:p-2.5 rounded-full ${cardSurfaceClass} border shadow-[var(--mood-shadow,0_2px_10px_rgba(0,0,0,0.06))] text-text-secondary hover:text-text-primary transition-all cursor-pointer`}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {/* Popover Gallery of Pomodoro Background Designs */}
+          <AnimatePresence>
+            {showBgPicker && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                className={`absolute top-13 ${isAr ? 'left-0' : 'right-0'} w-[min(320px,calc(100vw-1.5rem))] rounded-3xl bg-bg-card/95 backdrop-blur-xl border border-border shadow-2xl p-4 z-50`}
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <span className={`${headingFont} text-sm font-bold text-text-primary`}>
+                    {isAr ? 'تصميم الخلفية' : 'Studio Backdrop'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowBgPicker(false)}
+                    className="p-1 rounded-full text-text-secondary hover:text-text-primary cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {BG_DESIGNS.map((design) => {
+                    const selected = bgDesign === design.id;
+                    return (
+                      <button
+                        key={design.id}
+                        type="button"
+                        onClick={() => {
+                          selectBgDesign(design.id);
+                          setShowBgPicker(false);
+                        }}
+                        className="group flex flex-col items-center gap-1.5 cursor-pointer"
+                      >
+                        <div
+                          className={`w-full aspect-[16/11] rounded-xl border-2 transition-all overflow-hidden relative ${
+                            selected ? 'scale-[1.03] shadow-md' : 'border-border group-hover:opacity-90'
+                          }`}
+                          style={{
+                            background: design.swatch,
+                            borderColor: selected ? phaseColor : undefined,
+                          }}
+                        >
+                          {selected && (
+                            <span
+                              className="absolute top-1 right-1 w-4 h-4 rounded-full text-white flex items-center justify-center shadow"
+                              style={{ backgroundColor: phaseColor }}
+                            >
+                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10.5px] font-semibold text-text-secondary group-hover:text-text-primary truncate w-full text-center">
+                          {isAr ? design.nameAr : design.nameEn}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
+      </header>
 
-      {/* Main split dashboard (Left: clock, Right: task info and subtasks) */}
-      <div className="flex-1 w-full max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-center gap-8 lg:gap-16 z-10 relative my-4 py-4">
-        
-        {/* Left Side: Timer & Big clock */}
-        <div className="flex flex-col items-center justify-center space-y-6 flex-shrink-0">
-          <header className="space-y-1 text-center">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 border border-white/10 text-white text-xs font-black uppercase tracking-widest leading-none">
-              <Timer className="w-3.5 h-3.5 text-accent-glow animate-pulse" />
-              <span>
-                {pomodoroMode === 'stopwatch'
-                  ? (language === 'ar' ? 'تتبع ساعة الإيقاف ⏱️' : 'Stopwatch Tracker ⏱️')
-                  : (pomodoroPhase === 'focus' ? (language === 'ar' ? 'وقت التركيز 🍅' : 'Focus Session 🍅') : (language === 'ar' ? 'وقت استراحة ☕' : 'Break Time ☕'))}
-              </span>
-            </div>
+      {/* Main Content */}
+      <main
+        className={`flex-1 w-full mx-auto px-3 sm:px-8 pt-2 pb-12 transition-all duration-500 ${
+          zenMode
+            ? 'max-w-2xl flex items-center justify-center'
+            : 'max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-7 items-start'
+        }`}
+      >
+        {/* LEFT / CENTER — Precision Timer Stage Card */}
+        <section
+          className={`${zenMode ? 'w-full' : 'lg:col-span-7'} ${cardSurfaceClass} border ${cardRadius} shadow-[var(--mood-shadow,0_20px_50px_-24px_rgba(0,0,0,0.16))] p-5 sm:p-9 flex flex-col items-center text-center relative overflow-hidden min-w-0`}
+        >
+          {/* Soft Phase Accent Top Hairline */}
+          <div
+            className="absolute top-0 inset-x-0 h-1 transition-colors duration-500"
+            style={{
+              background: `linear-gradient(90deg, transparent 0%, ${phaseColor} 50%, transparent 100%)`,
+              opacity: isPomodoroRunning ? 0.9 : 0.4,
+            }}
+          />
 
-            {/* City current tag */}
-            <div className="flex items-center justify-center gap-1 text-[10px] uppercase font-bold tracking-widest text-white/60 pt-1">
-              <MapPin className="w-3.5 h-3.5 text-red-400" />
-              <span>{language === 'ar' ? currentBg.name_ar : currentBg.name_en}</span>
-            </div>
-          </header>
-
-          {/* Clock Circle */}
-          <div className="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center">
-            {isOvertime && (
-              <div className="absolute -top-3 z-20 bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full animate-pulse shadow-lg shadow-rose-600/30 border border-rose-500/30 select-none">
-                🚨 {language === 'ar' ? 'انتهى الوقت المحدد للمهمة!' : 'OVER TIME - LIMIT EXCEEDED!'} 🚨
-              </div>
-            )}
-            {isPomodoroRunning && (
-              <motion.div 
-                animate={{ scale: [1, 1.04, 1] }} 
-                transition={{ repeat: Infinity, duration: 4, ease: 'easeInOut' }}
-                className="absolute inset-0 rounded-full bg-gradient-to-tr from-accent/10 to-indigo-500/10 blur-xl" 
-              />
-            )}
-
-            <svg width="100%" height="100%" viewBox="0 0 250 250" className="absolute">
-              <circle 
-                cx="125" 
-                cy="125" 
-                r="110" 
-                fill="none" 
-                strokeWidth="5" 
-                className="stroke-white/10" 
-              />
-              <motion.circle 
-                cx="125" 
-                cy="125" 
-                r="110" 
-                fill="none" 
-                strokeWidth="6" 
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={dashOffset}
-                className={`transition-all duration-1000 ${pomodoroMode === 'stopwatch' ? 'stroke-indigo-400' : (pomodoroPhase === 'focus' ? 'stroke-accent' : 'stroke-emerald-400')}`}
-                style={{ transform: 'rotate(-90deg)', transformOrigin: '125px 125px' }}
-              />
-            </svg>
-
-            {/* Timer digits */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center space-y-1">
-              <span className="text-5xl sm:text-6xl font-mono font-black tracking-tight drop-shadow-md">
-                {minutes}:{seconds}
-              </span>
-              <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/70">
-                {pomodoroMode === 'stopwatch'
-                  ? (language === 'ar' ? 'توقيـت مستمـر' : 'CONTINUOUS TIME')
-                  : (pomodoroPhase === 'focus' ? (language === 'ar' ? 'قم بالتركيز' : 'STAY FOCUSED') : (language === 'ar' ? 'استـرح قليلاً' : 'RELAX MIND'))}
-              </span>
-            </div>
-          </div>
-
-          {/* Controls Bar */}
-          <div className="flex items-center gap-4">
+          {/* Sliding Segmented Phase Switcher */}
+          <div className="inline-flex items-center p-1 rounded-full bg-bg-secondary/80 border border-border mb-7 flex-wrap justify-center gap-0.5">
+            {([
+              { id: 'focus', en: 'Pomodoro', ar: 'تركيز', Icon: Timer },
+              { id: 'short-break', en: 'Short Break', ar: 'قصيرة', Icon: Coffee },
+              { id: 'long-break', en: 'Long Break', ar: 'طويلة', Icon: MoonStar },
+            ] as const).map(({ id, en, ar, Icon }) => {
+              const active = pomodoroMode !== 'stopwatch' && currentPhase === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => switchPhase(id)}
+                  className={`relative px-3.5 sm:px-4 py-2 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    active ? 'text-white' : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="pomodoro-phase-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-full shadow-sm"
+                      style={{ backgroundColor: phaseColor }}
+                    />
+                  )}
+                  <Icon className="w-3.5 h-3.5 relative z-10" />
+                  <span className="relative z-10">{isAr ? ar : en}</span>
+                </button>
+              );
+            })}
             <button
-              onClick={() => {
-                setIsPomodoroRunning(false);
-                const duration = pomodoroMode === 'stopwatch' ? 0 : sessionLength * 60;
-                setPomodoroTime(duration);
-                setInitialPomodoroTime(duration);
-                addNotification(language === 'ar' ? 'تمت إعادة تعيين المؤقت' : 'Timer reset', 'info');
-              }}
-              className="p-3.5 rounded-2xl bg-white/10 border border-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-all shadow-md active:scale-95"
-              title={language === 'ar' ? 'إعادة التعيين' : 'Reset'}
-            >
-              <Square className="w-4.5 h-4.5" />
-            </button>
-
-            <button
-              onClick={() => setIsPomodoroRunning(!isPomodoroRunning)}
-              className={`px-8 py-3.5 rounded-2xl font-black text-white text-base transition-all shadow-xl active:scale-95 ${
-                isPomodoroRunning 
-                  ? 'bg-emerald-600 shadow-emerald-500/10 hover:bg-emerald-500' 
-                  : 'bg-accent shadow-accent/10 hover:bg-accent-glow'
+              type="button"
+              onClick={handleSelectStopwatch}
+              className={`relative px-3.5 py-2 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                pomodoroMode === 'stopwatch' ? 'text-white' : 'text-text-secondary hover:text-text-primary'
               }`}
             >
+              {pomodoroMode === 'stopwatch' && (
+                <motion.span
+                  layoutId="pomodoro-phase-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-full shadow-sm"
+                  style={{ backgroundColor: phaseColor }}
+                />
+              )}
+              <Clock className="w-3.5 h-3.5 relative z-10" />
+              <span className="relative z-10">{isAr ? 'مفتوح' : 'Stopwatch'}</span>
+            </button>
+          </div>
+
+          {/* Focused Task Eyebrow */}
+          <div className="mb-1 flex items-center gap-1.5 max-w-md">
+            <AccentStarIcon size={15} className="shrink-0" style={{ color: phaseColor }} />
+            <p className="text-xs font-semibold text-text-secondary truncate">
+              {activeTask
+                ? activeTask.title
+                : isAr
+                  ? 'جلسة تركيز حرة'
+                  : 'Open deep focus session'}
+            </p>
+          </div>
+
+          {/* Centerpiece Luxury Precision Dial */}
+          <div className="relative my-3 flex items-center justify-center w-[280px] h-[280px] sm:w-[316px] sm:h-[316px]">
+            {/* Breathing soft glow halo while running */}
+            <motion.div
+              animate={
+                isPomodoroRunning
+                  ? { scale: [1, 1.06, 1], opacity: [0.22, 0.42, 0.22] }
+                  : { scale: 1, opacity: 0.14 }
+              }
+              transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute inset-6 rounded-full blur-3xl pointer-events-none"
+              style={{ backgroundColor: phaseColor }}
+            />
+
+            <svg
+              viewBox={`0 0 ${dialSize} ${dialSize}`}
+              className="w-full h-full relative z-10"
+            >
+              {/* Outer 60 precision clock ticks */}
+              {tickMarks.map((tick) => {
+                const isMajor = tick % 5 === 0;
+                const a = (tick / 60) * 2 * Math.PI - Math.PI / 2;
+                const outerR = dialSize / 2 - 4;
+                const innerR = outerR - (isMajor ? 9 : 4.5);
+                return (
+                  <line
+                    key={tick}
+                    x1={dialSize / 2 + innerR * Math.cos(a)}
+                    y1={dialSize / 2 + innerR * Math.sin(a)}
+                    x2={dialSize / 2 + outerR * Math.cos(a)}
+                    y2={dialSize / 2 + outerR * Math.sin(a)}
+                    stroke={isMajor ? phaseColor : trackColor}
+                    strokeOpacity={isMajor ? 0.45 : 0.85}
+                    strokeWidth={isMajor ? 2 : 1.2}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+
+              {/* Track ring */}
+              <circle
+                cx={dialSize / 2}
+                cy={dialSize / 2}
+                r={radius}
+                fill="none"
+                stroke={trackColor}
+                strokeWidth={stroke}
+              />
+
+              {/* Progress arc */}
+              <motion.circle
+                cx={dialSize / 2}
+                cy={dialSize / 2}
+                r={radius}
+                fill="none"
+                stroke={phaseColor}
+                strokeWidth={stroke}
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                animate={{ strokeDashoffset: dashOffset }}
+                transition={{ duration: 0.45, ease: 'easeOut' }}
+                transform={`rotate(-90 ${dialSize / 2} ${dialSize / 2})`}
+              />
+
+              {/* Glowing leading indicator orb */}
+              {progress > 0.005 && (
+                <g>
+                  <circle cx={orbX} cy={orbY} r={10} fill={phaseColor} opacity={0.28} />
+                  <circle
+                    cx={orbX}
+                    cy={orbY}
+                    r={5.5}
+                    fill="#ffffff"
+                    stroke={phaseColor}
+                    strokeWidth={3}
+                  />
+                </g>
+              )}
+            </svg>
+
+            {/* Inner Display Stack */}
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center pointer-events-none">
+              <span
+                className="text-[11px] font-bold uppercase tracking-[0.2em] mb-1.5"
+                style={{ color: phaseColor }}
+              >
+                {pomodoroMode === 'stopwatch'
+                  ? isAr ? 'عداد مفتوح' : 'STOPWATCH'
+                  : currentPhase === 'focus'
+                    ? isAr ? 'وقت التركيز' : 'DEEP FOCUS'
+                    : currentPhase === 'short-break'
+                      ? isAr ? 'استراحة قصيرة' : 'SHORT BREAK'
+                      : isAr ? 'استراحة طويلة' : 'LONG BREAK'}
+              </span>
+
+              <span className="font-display font-bold text-[56px] sm:text-[66px] leading-none tracking-tight text-text-primary tabular-nums">
+                {formatSeconds(pomodoroTime)}
+              </span>
+
+              {projectedEnd && (
+                <span className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-bg-secondary/90 border border-border/60 text-[11px] font-semibold text-text-secondary tabular-nums">
+                  <Clock className="w-3 h-3" style={{ color: phaseColor }} />
+                  <span>{isAr ? `ينتهي ${projectedEnd}` : `Ends ${projectedEnd}`}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Quick Focus Duration Chips (when stopped in focus mode) */}
+          <AnimatePresence>
+            {!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'focus' && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                className="flex items-center gap-2 mt-1 mb-6"
+              >
+                {QUICK_FOCUS_PRESETS.map((mins) => {
+                  const active = focusMins === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => persistSettings({ focus: mins })}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold tabular-nums border transition-all cursor-pointer ${
+                        active
+                          ? 'text-white border-transparent shadow-sm'
+                          : 'bg-bg-secondary/50 border-border text-text-secondary hover:text-text-primary'
+                      }`}
+                      style={active ? { backgroundColor: phaseColor } : undefined}
+                    >
+                      {mins} {isAr ? 'د' : 'm'}
+                    </button>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Primary Transport Controls */}
+          <div className="flex items-center justify-center gap-4 mt-2">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="w-12 h-12 rounded-full bg-bg-secondary border border-border text-text-secondary hover:text-text-primary flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+              aria-label={isAr ? 'إعادة تعيين' : 'Reset timer'}
+              title={isAr ? 'إعادة تعيين (R)' : 'Reset (R)'}
+            >
+              <RotateCcw className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleStartPause}
+              className="min-w-[168px] h-14 px-8 rounded-full text-white font-bold text-sm uppercase tracking-[0.12em] flex items-center justify-center gap-2.5 transition-all hover:brightness-105 active:scale-[0.97] cursor-pointer"
+              style={{
+                backgroundColor: phaseColor,
+                boxShadow: `0 12px 28px -8px ${phaseColor}88`,
+              }}
+            >
               {isPomodoroRunning ? (
-                <span className="flex items-center gap-2">
-                  <Pause className="w-4 h-4 fill-current" />
-                  <span>{language === 'ar' ? 'إيقاف مؤقت' : 'Pause'}</span>
-                </span>
+                <>
+                  <Pause className="w-5 h-5 fill-current" />
+                  <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
+                </>
               ) : (
-                <span className="flex items-center gap-2">
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                  <span>{language === 'ar' ? 'بدء التركيز' : 'Start Focus'}</span>
-                </span>
+                <>
+                  <Play className="w-5 h-5 fill-current" />
+                  <span>{isAr ? 'ابدأ الجلسة' : 'Start Focus'}</span>
+                </>
               )}
             </button>
 
-            {pomodoroMode === 'stopwatch' ? (
-              <button
-                onClick={() => handleSaveStopwatchSession()}
-                disabled={pomodoroTime < 10}
-                className="p-3.5 rounded-2xl bg-gradient-to-tr from-indigo-500 to-accent border border-indigo-400/20 text-white hover:scale-105 transition-all shadow-md active:scale-95 disabled:opacity-40 disabled:scale-100 disabled:cursor-not-allowed"
-                title={language === 'ar' ? 'حفظ الجلسة والتقدم' : 'Save Session & Progress'}
-              >
-                <Save className="w-4.5 h-4.5" />
-              </button>
-            ) : (
-              <button
-                onClick={handleSkip}
-                className="p-3.5 rounded-2xl bg-white/10 border border-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-all shadow-md active:scale-95"
-                title={language === 'ar' ? 'تخطي المرحلة' : 'Skip Phase'}
-              >
-                <SkipForward className="w-4.5 h-4.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Right Side: Task description, subtasks checklist and standard session control */}
-        <div className="flex-1 w-full max-w-md flex flex-col space-y-4">
-          
-          {/* Active task title and stats card */}
-          <div className="bg-white/10 border border-white/10 backdrop-blur-md rounded-3xl p-5 shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-accent/5 rounded-full blur-xl pointer-events-none" />
-            
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3 mb-3">
-              <div className="flex-1 min-w-0">
-                <span className="text-[10px] font-black text-accent-glow uppercase tracking-wider block mb-1">
-                  {language === 'ar' ? 'المهمة الجارية' : 'Active Task'}
-                </span>
-                <h3 className="text-lg font-bold text-white leading-snug truncate">
-                  {activePomodoro?.title || (language === 'ar' ? 'جلسة تركيز نشطة' : 'Active Focus Session')}
-                </h3>
-              </div>
-
-              {pomodoroMode !== 'stopwatch' && (
-                <div className="flex flex-col items-end flex-shrink-0 text-right">
-                  <span className="text-[10px] font-bold text-white/60 uppercase tracking-widest block">
-                    {language === 'ar' ? 'الجلسات' : 'Sessions'}
-                  </span>
-                  <span className="text-xs font-black text-white/90 bg-white/10 px-2 py-0.5 rounded-lg mt-0.5 border border-white/10 tabular-nums">
-                    {pomodoroCount + 1} / {calculatedTotalSessions}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Mode Selector (Countdown / Stopwatch) */}
-            <div className="space-y-1.5 mb-3.5 border-b border-white/5 pb-3.5">
-              <label className="text-[10px] font-black text-white/60 uppercase tracking-widest block">
-                {language === 'ar' ? 'نمط المؤقت (اتجاه الوقت):' : 'Timer Mode (Time Direction):'}
-              </label>
-              
-              <div className="flex bg-black/20 border border-white/5 p-1 rounded-xl gap-1 w-full">
-                <button
-                  onClick={() => {
-                    if (isPomodoroRunning) {
-                      if (!confirm(language === 'ar' ? 'المؤقت جاري حالياً. هل تريد تغيير النمط وإعادة التعيين؟' : 'A session is running. Do you want to change mode and reset the timer?')) {
-                        return;
-                      }
-                    }
-                    setPomodoroMode('countdown');
-                    const focusSecs = sessionLength * 60;
-                    setPomodoroTime(focusSecs);
-                    setInitialPomodoroTime(focusSecs);
-                    setIsPomodoroRunning(false);
-                    setPomodoroPhase('focus');
-                    addNotification(language === 'ar' ? 'تم اختيار نمط العد التنازلي ⬇️' : 'Switched to Countdown mode ⬇️', 'info');
-                  }}
-                  className={`flex-1 py-1.5 rounded-lg font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    pomodoroMode === 'countdown'
-                      ? 'bg-accent text-white shadow-md'
-                      : 'text-white/60 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  <span>⬇️</span>
-                  <span>{language === 'ar' ? 'عد تنازلي (Time Down)' : 'Countdown (Time Down)'}</span>
-                </button>
-                <button
-                  onClick={() => {
-                    if (isPomodoroRunning) {
-                      if (!confirm(language === 'ar' ? 'المؤقت جاري حالياً. هل تريد تغيير النمط وإعادة التعيين؟' : 'A session is running. Do you want to change mode and reset the timer?')) {
-                        return;
-                      }
-                    }
-                    setPomodoroMode('stopwatch');
-                    setPomodoroTime(0);
-                    setInitialPomodoroTime(0);
-                    setIsPomodoroRunning(false);
-                    setPomodoroPhase('focus');
-                    addNotification(language === 'ar' ? 'تم اختيار نمط ساعة الإيقاف ⬆️' : 'Switched to Stopwatch mode ⬆️', 'info');
-                  }}
-                  className={`flex-1 py-1.5 rounded-lg font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    pomodoroMode === 'stopwatch'
-                      ? 'bg-accent text-white shadow-md'
-                      : 'text-white/60 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  <span>⬆️</span>
-                  <span>{language === 'ar' ? 'ساعة إيقاف (Time Up)' : 'Stopwatch (Time Up)'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Standard Session Switcher (25 vs 50 mins) */}
-            {pomodoroMode !== 'stopwatch' && (
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-white/60 uppercase tracking-widest block">
-                  {language === 'ar' ? 'مدة جلسة التركيز (دقيقة):' : 'Focus Session Duration:'}
-                </label>
-                
-                <div className="flex bg-black/20 border border-white/5 p-1 rounded-xl gap-1 w-full">
-                  <button
-                    onClick={() => handleSessionLengthChange(25)}
-                    className={`flex-1 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer ${
-                      sessionLength === 25
-                        ? 'bg-accent text-white shadow-md'
-                        : 'text-white/60 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    ⏱️ 25 {language === 'ar' ? 'دقيقة' : 'Min'}
-                  </button>
-                  <button
-                    onClick={() => handleSessionLengthChange(50)}
-                    className={`flex-1 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer ${
-                      sessionLength === 50
-                        ? 'bg-accent text-white shadow-md'
-                        : 'text-white/60 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    ⏱️ 50 {language === 'ar' ? 'دقيقة' : 'Min'}
-                  </button>
-                  {taskDetails?.estimated_min && taskDetails.estimated_min !== 25 && taskDetails.estimated_min !== 50 && (
-                    <button
-                      onClick={() => handleSessionLengthChange(taskDetails.estimated_min)}
-                      className={`flex-1 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer ${
-                        sessionLength === taskDetails.estimated_min
-                          ? 'bg-indigo-600 text-white shadow-md'
-                          : 'text-white/60 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      🎯 {taskDetails.estimated_min} {language === 'ar' ? 'د (المهمة)' : 'm (Task)'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Subtasks Checklist card */}
-          <div className="bg-white/5 border border-white/5 backdrop-blur-md rounded-3xl p-5 shadow-2xl flex-1 flex flex-col min-h-0">
-            <div 
-              onClick={() => {
-                const nextVal = !isChecklistExpanded;
-                setIsChecklistExpanded(nextVal);
-                localStorage.setItem('pomodoroChecklistExpanded', String(nextVal));
-              }}
-              className="flex items-center justify-between border-b border-white/5 pb-2.5 mb-2.5 cursor-pointer select-none group/hdr hover:opacity-85 transition-opacity"
+            <button
+              type="button"
+              onClick={handleFinishSession}
+              className="w-12 h-12 rounded-full bg-bg-secondary border border-border text-text-secondary hover:text-text-primary flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+              aria-label={isAr ? 'إنهاء وحفظ الجلسة' : 'Complete & log session'}
+              title={isAr ? 'إنهاء وحفظ الجلسة' : 'Complete & log'}
             >
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-accent" />
-                <h4 className="text-xs font-black uppercase tracking-wider text-white/90">
-                  {language === 'ar' ? 'المهام الفرعية' : 'Subtasks Checklist'}
-                </h4>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-white/50 bg-white/5 px-2 py-0.5 rounded border border-white/5">
-                  {taskDetails?.subtasks ? taskDetails.subtasks.length : 0}
-                </span>
-                {isChecklistExpanded ? (
-                  <ChevronUp className="w-4 h-4 text-white/60 group-hover/hdr:text-white transition-colors" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-white/60 group-hover/hdr:text-white transition-colors" />
-                )}
-              </div>
+              <SkipForward className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Session Cycle Indicator Dots */}
+          <div className="mt-7 flex items-center gap-3">
+            <span className="text-[11px] font-bold text-text-secondary tabular-nums">
+              {isAr
+                ? `الجولة ${(cycleFilled % longBreakInterval) + 1} من ${longBreakInterval}`
+                : `Round ${(cycleFilled % longBreakInterval) + 1} of ${longBreakInterval}`}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {Array.from({ length: longBreakInterval }).map((_, idx) => {
+                const done = idx < cycleFilled;
+                return (
+                  <motion.span
+                    key={idx}
+                    animate={{ scale: done ? 1.15 : 1 }}
+                    className="w-2.5 h-2.5 rounded-full transition-colors"
+                    style={{
+                      backgroundColor: done ? phaseColor : trackColor,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Integrated Ambient Soundscape Bar (Real Web Audio synthesis) */}
+          <div className="mt-7 w-full pt-5 border-t border-border/70 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 flex-wrap justify-center">
+              <span className="text-[11px] font-bold text-text-secondary me-1">
+                {isAr ? 'أجواء الصوت:' : 'Ambience:'}
+              </span>
+              {([
+                { id: 'off', en: 'Quiet', ar: 'هدوء', Icon: VolumeX },
+                { id: 'rain', en: 'Rain', ar: 'مطر', Icon: CloudRain },
+                { id: 'wind', en: 'Wind', ar: 'نسيم', Icon: Wind },
+                { id: 'brown', en: 'Deep', ar: 'ضوضاء هادئة', Icon: Waves },
+              ] as const).map(({ id, en, ar, Icon }) => {
+                const active = ambient === id && (!soundMuted || id === 'off');
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      if (id !== 'off' && soundMuted) setSoundMuted(false);
+                      setAmbient(id);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ${
+                      active
+                        ? 'text-white border-transparent'
+                        : 'bg-bg-secondary/50 border-border text-text-secondary hover:text-text-primary'
+                    }`}
+                    style={active ? { backgroundColor: phaseColor } : undefined}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{isAr ? ar : en}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* List of subtasks */}
-            {isChecklistExpanded && (
-              <div className="flex-1 overflow-y-auto no-scrollbar space-y-2 pr-1 min-h-[140px] max-h-[180px]">
-                {taskDetails?.subtasks && taskDetails.subtasks.length > 0 ? (
-                  taskDetails.subtasks.map((st: any) => (
-                    <div
-                      key={st.id}
-                      onClick={() => handleToggleSubtask(st.id, !st.completed)}
-                      className="flex items-start gap-3 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] transition-all cursor-pointer border border-white/5 group/st"
+            {ambient !== 'off' && !soundMuted && (
+              <input
+                type="range"
+                min={0.05}
+                max={0.8}
+                step={0.05}
+                value={ambientVolume}
+                onChange={(e) => setAmbientVolume(Number(e.target.value))}
+                className="w-24 accent-current cursor-pointer"
+                style={{ color: phaseColor }}
+                aria-label="Ambient volume"
+              />
+            )}
+          </div>
+        </section>
+
+        {/* RIGHT COLUMN — Editorial Stats, Focused Task & Live Queue (hidden in Zen mode) */}
+        {!zenMode && (
+          <div className="lg:col-span-5 space-y-5">
+            {/* Live Stats Card with Soft Journal Circular Ring Badges */}
+            <section
+              className={`${cardSurfaceClass} border ${cardRadius} shadow-[var(--mood-shadow,0_14px_34px_-18px_rgba(0,0,0,0.12))] p-5`}
+            >
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex flex-col items-center text-center gap-2 py-1">
+                  <MiniRing
+                    progress={Math.min(1, todaySessions / Math.max(1, longBreakInterval))}
+                    color={phaseColor}
+                    trackColor={trackColor}
+                    size={46}
+                    strokeWidth={4}
+                  >
+                    <span className="text-xs font-bold text-text-primary tabular-nums">
+                      {statsLoading ? '—' : todaySessions}
+                    </span>
+                  </MiniRing>
+                  <span className="text-[11px] font-semibold text-text-secondary">
+                    {isAr ? 'جلسات اليوم' : 'Today'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center text-center gap-2 py-1 border-x border-border/50">
+                  <MiniRing
+                    progress={Math.min(1, todayMinutes / 120)}
+                    color={isJournal ? '#6b9c75' : '#10b981'}
+                    trackColor={trackColor}
+                    size={46}
+                    strokeWidth={4}
+                  >
+                    <span className="text-[11px] font-bold text-text-primary tabular-nums">
+                      {statsLoading ? '—' : `${todayMinutes}m`}
+                    </span>
+                  </MiniRing>
+                  <span className="text-[11px] font-semibold text-text-secondary">
+                    {isAr ? 'تركيز اليوم' : 'Focus min'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center text-center gap-2 py-1">
+                  <MiniRing
+                    progress={Math.min(1, weekMinutes / 600)}
+                    color={isJournal ? '#5c8ec9' : '#6366f1'}
+                    trackColor={trackColor}
+                    size={46}
+                    strokeWidth={4}
+                  >
+                    <span className="text-[11px] font-bold text-text-primary tabular-nums">
+                      {statsLoading ? '—' : `${weekMinutes}m`}
+                    </span>
+                  </MiniRing>
+                  <span className="text-[11px] font-semibold text-text-secondary">
+                    {isAr ? 'آخر 7 أيام' : '7-day total'}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Focused Active Task Card with Mini Progress Ring & Real Subtasks */}
+            {activeTask && (
+              <section
+                className={`${cardSurfaceClass} border ${cardRadius} shadow-[var(--mood-shadow,0_14px_34px_-18px_rgba(0,0,0,0.12))] p-5 sm:p-6`}
+              >
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <MiniRing
+                      progress={taskProgress}
+                      color={phaseColor}
+                      trackColor={trackColor}
+                      size={44}
+                      strokeWidth={4}
                     >
-                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition-all mt-0.5 flex-shrink-0 ${
-                        st.completed 
-                          ? 'bg-accent border-accent scale-105 shadow-sm shadow-accent/20' 
-                          : 'border-white/30 group-hover/st:border-white'
-                      }`}>
-                        {st.completed && <Check className="w-3 h-3 text-white" />}
+                      <div
+                        className="w-7 h-7 rounded-full flex items-center justify-center"
+                        style={{ backgroundColor: softPhaseBg }}
+                      >
+                        <Flame className="w-3.5 h-3.5" style={{ color: phaseColor }} />
                       </div>
-                      <span className={`text-xs font-bold leading-tight flex-1 select-none transition-all ${
-                        st.completed 
-                          ? 'line-through text-white/40 decoration-white/30' 
-                          : 'text-white/90'
-                      }`}>
-                        {st.title}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-8 text-center text-white/30 space-y-1.5 h-full">
-                    <div className="w-8 h-8 rounded-full border border-dashed border-white/20 flex items-center justify-center">
-                      <span className="text-xs">👀</span>
-                    </div>
-                    <div className="text-[11px] font-bold">
-                      {language === 'ar' ? 'لا توجد مهام فرعية لهذه المهمة' : 'No subtasks for this task'}
-                    </div>
-                    <div className="text-[9px] uppercase tracking-wider opacity-60">
-                      {language === 'ar' ? 'تعديل المهمة من لوحة العمل لإضافتها' : 'Edit task on board to add them'}
+                    </MiniRing>
+                    <div className="min-w-0">
+                      <p className="text-[10.5px] font-bold uppercase tracking-wider text-text-secondary">
+                        {isAr ? 'المهمة الحالية' : 'Focused Task'}
+                      </p>
+                      <h2 className={`${headingFont} font-bold text-base text-text-primary truncate`}>
+                        {activeTask.title}
+                      </h2>
+                      <p className="text-[11px] text-text-secondary tabular-nums mt-0.5">
+                        {activeTask.estimated_min
+                          ? `${activeTask.spent_min || 0} / ${activeTask.estimated_min} ${isAr ? 'د' : 'm'}`
+                          : ''}
+                        {activeTask.estimated_min && subtasks.length > 0 ? ' · ' : ''}
+                        {subtasks.length > 0
+                          ? isAr
+                            ? `${doneSubsCount}/${subtasks.length} خطوات`
+                            : `${doneSubsCount}/${subtasks.length} steps`
+                          : ''}
+                      </p>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
 
-        </div>
-      </div>
-
-      {/* Footer session progress dots */}
-      <div className="flex justify-center items-center gap-2 py-2 z-10 w-full relative">
-        {[0, 1, 2, 3].map(i => (
-          <div 
-            key={i} 
-            className={`h-2.5 rounded-full transition-all duration-300 ${
-              i < pomodoroCount % 4 
-                ? 'w-7 bg-accent' 
-                : i === pomodoroCount % 4 
-                  ? 'w-4 bg-accent/45 animate-pulse' 
-                  : 'w-2.5 bg-white/20'
-            }`} 
-          />
-        ))}
-      </div>
-
-      {/* Pomodoro Completion Encouragement overlay modal */}
-      <AnimatePresence>
-        {showPomodoroEncouragement && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md px-6">
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="max-w-md w-full bg-slate-900 border border-white/10 rounded-[32px] p-8 shadow-2xl text-center space-y-6 relative overflow-hidden text-white"
-            >
-              <div className="absolute -top-10 -left-10 w-32 h-32 bg-accent/15 rounded-full blur-2xl" />
-              <div className="absolute -bottom-10 -right-10 w-32 h-32 bg-indigo-500/15 rounded-full blur-2xl" />
-              
-              <div className="w-20 h-20 bg-accent/10 rounded-full flex items-center justify-center mx-auto border border-accent/20 animate-bounce">
-                {isOvertime ? (
-                  <AlertTriangle className="w-10 h-10 text-rose-500 animate-pulse" />
-                ) : (
-                  <Flame className="w-10 h-10 text-accent fill-accent animate-pulse" />
-                )}
-              </div>
-              
-              <div className="space-y-2">
-                <h3 className="text-2xl font-display font-black tracking-tight text-white">
-                  {isOvertime 
-                    ? (language === 'ar' ? '⚠️ لقد تجاوزت الوقت المحدد!' : '⚠️ Over Time Limit Exceeded!')
-                    : (language === 'ar' ? 'أداء عبقري يا بطل! 🏆 ✨' : 'Phenomenal Focus Session! 🏆 ✨')}
-                </h3>
-                <p className="text-sm font-medium tracking-wide text-white/70">
-                  {isOvertime 
-                    ? (language === 'ar' 
-                      ? `المهمة تم تقديرها بـ ${estimatedMins} دقيقة، لكنك قضيت ${totalAccumulatedMins} دقيقة.` 
-                      : `Task was estimated for ${estimatedMins}m, but you spent ${totalAccumulatedMins}m.`)
-                    : (language === 'ar' 
-                      ? `لقد أتممت بنجاح جلسة تركيز كاملة لمدة ${sessionLength} دقيقة.` 
-                      : `You completed a full focus block of ${sessionLength} minutes.`)}
-                </p>
-              </div>
-              
-              <div className="p-4 rounded-2xl bg-white/5 border border-white/5 relative">
-                <p className="text-sm font-bold leading-relaxed text-white">
-                  {isOvertime ? (
-                    language === 'ar' 
-                      ? "تنبيه الوقت الإضافي: لقد استغرقت وقتاً أطول من المخطط له لتأدية هذه المهمة. هل تود إكمالها ونقلها إلى خانة المكتملة الآن، أم الاستمرار في تتبع الوقت؟ ⏳⚡"
-                      : "Overtime Alert: You've spent more time than originally planned for this task. Would you like to finalize it and move it to Done, or keep working? ⏳⚡"
-                  ) : (
-                    [
-                      language === 'ar' 
-                        ? "يا بطل! إنجاز أسطوري.. كدا أنت خلصت جلسة تركيز كاملة! خد فنجان قهوة وريّح شوية وسيب الباقي علينا ☕🌟"
-                        : "Incredible work, hero! You've conquered a complete focus session! Grab a coffee and rest up ☕🌟",
-                      language === 'ar'
-                        ? "جامد جداً يا بطلة! الخطوة دي بتقرّبك أكتر لحلمك.. استمتعي بالاستراحة دلوقتي بكل فخر 💪✨"
-                        : "Amazing job! This step brings you closer to your dream. Enjoy your well-earned break 💪✨",
-                      language === 'ar'
-                        ? "الله ينور يا وحش! الـ Focus ده هو السر اللي بيصنع الفرق.. عاش بجد والله! 👏🎯"
-                        : "Spot on! This absolute focus is the secret that makes all the difference! Outstanding effort! 👏🎯",
-                      language === 'ar'
-                        ? "كدا خلصنا خطوة تانية بنجاح.. طوّر نفسك وعاداتك خطوة بخطوة وإحنا معاك ديماً! 🌟🚀"
-                        : "Another successful step completed! Build yourself block by block, we're with you all the way! 🌟🚀"
-                    ][pomodoroCount % 4]
-                  )}
-                </p>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <button
-                  onClick={handleCompleteTask}
-                  className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black tracking-wider transition-all shadow-xl active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>🎉</span>
-                  <span>{language === 'ar' ? 'نعم، أتممت المهمة بالكامل! (نقل لخانة مكتملة)' : 'Yes, I finished the task! (Move to Done)'}</span>
-                </button>
-
-                {pomodoroMode !== 'stopwatch' && (
                   <button
-                    onClick={handleExtendTimer}
-                    className="w-full py-3 px-4 rounded-2xl bg-indigo-600/30 hover:bg-indigo-600/45 text-indigo-200 hover:text-white border border-indigo-500/20 font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    type="button"
+                    onClick={handleCompleteActiveTask}
+                    className="px-3.5 py-1.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-xs font-bold hover:bg-emerald-600 hover:text-white transition-all flex items-center gap-1 cursor-pointer shrink-0"
                   >
-                    <span>⏱️</span>
-                    <span>{language === 'ar' ? 'تمديد الجلسة (إضافة 5 دقائق إضافية)' : 'Extend session (Add 5 extra minutes)'}</span>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تم' : 'Done'}</span>
                   </button>
-                )}
+                </div>
+
+                {/* Real Subtasks */}
+                <div className="space-y-1.5 mb-3">
+                  <AnimatePresence initial={false}>
+                    {subtasks.map((sub) => (
+                      <motion.button
+                        key={sub.id}
+                        type="button"
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        onClick={() => handleToggleSubtask(sub)}
+                        className="w-full text-start flex items-center gap-2.5 px-3 py-2.5 rounded-2xl bg-bg-secondary/50 hover:bg-bg-secondary transition-colors cursor-pointer"
+                      >
+                        <span
+                          className="w-4.5 h-4.5 rounded-full flex items-center justify-center shrink-0 border transition-colors"
+                          style={
+                            sub.is_done
+                              ? { backgroundColor: phaseColor, borderColor: phaseColor, color: '#fff' }
+                              : { borderColor: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.18)' }
+                          }
+                        >
+                          {sub.is_done && <Check className="w-3 h-3" strokeWidth={3} />}
+                        </span>
+                        <span
+                          className={`text-xs font-medium flex-1 truncate ${
+                            sub.is_done ? 'line-through text-text-secondary' : 'text-text-primary'
+                          }`}
+                        >
+                          {sub.title}
+                        </span>
+                      </motion.button>
+                    ))}
+                  </AnimatePresence>
+                </div>
+
+                <form onSubmit={handleAddSubtask} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newSubtaskTitle}
+                    onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                    placeholder={isAr ? 'أضف خطوة فرعية...' : 'Add a quick step...'}
+                    className="flex-1 px-3.5 py-2 rounded-full bg-bg-secondary/70 border border-border text-xs text-text-primary placeholder:text-text-secondary/70 outline-none focus:border-accent"
+                  />
+                  <button
+                    type="submit"
+                    className="w-8.5 h-8.5 rounded-full text-white flex items-center justify-center cursor-pointer hover:brightness-105 shrink-0"
+                    style={{ backgroundColor: phaseColor }}
+                    aria-label={isAr ? 'إضافة خطوة' : 'Add step'}
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </form>
+              </section>
+            )}
+
+            {/* Real Focus Queue Card */}
+            <section
+              className={`${cardSurfaceClass} border ${cardRadius} shadow-[var(--mood-shadow,0_14px_34px_-18px_rgba(0,0,0,0.12))] p-5 sm:p-6`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="w-9 h-9 rounded-2xl flex items-center justify-center"
+                    style={{ backgroundColor: softPhaseBg }}
+                  >
+                    <ListTodo className="w-4 h-4" style={{ color: phaseColor }} />
+                  </div>
+                  <div>
+                    <h2 className={`${headingFont} font-bold text-base text-text-primary leading-tight`}>
+                      {isAr ? 'قائمة التركيز' : 'Focus Queue'}
+                    </h2>
+                    <p className="text-[11px] text-text-secondary tabular-nums">
+                      {isAr ? `${pendingTasks.length} مهمة متاحة` : `${pendingTasks.length} pending`}
+                    </p>
+                  </div>
+                </div>
 
                 <button
-                  onClick={() => {
-                    setShowPomodoroEncouragement(false);
-                    if (pomodoroMode === 'stopwatch') {
-                      setPomodoroTime(0);
-                      setInitialPomodoroTime(0);
-                      setLocation('/tasks');
-                    } else {
-                      setPomodoroPhase('break');
-                      setPomodoroTime(5 * 60);
-                      setInitialPomodoroTime(5 * 60);
-                      setIsPomodoroRunning(true);
-                    }
-                  }}
-                  className="w-full py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white/90 font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  type="button"
+                  onClick={() => setShowAddTask((v) => !v)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border border-border bg-bg-secondary/60 hover:bg-bg-secondary text-text-primary transition-all cursor-pointer"
                 >
-                  <span>☕</span>
-                  <span>
-                    {pomodoroMode === 'stopwatch'
-                      ? (language === 'ar' ? 'العودة للوحة العمل' : 'Return to Board')
-                      : (language === 'ar' ? 'بدء الاستراحة الآن ☕' : 'Start My Break ☕')}
-                  </span>
+                  {showAddTask ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                  <span>{isAr ? 'مهمة' : 'Add'}</span>
+                </button>
+              </div>
+
+              {/* Inline Add Task Form */}
+              <AnimatePresence initial={false}>
+                {showAddTask && (
+                  <motion.form
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    onSubmit={handleCreateQuickTask}
+                    className="overflow-hidden mb-3"
+                  >
+                    <div className="p-3.5 rounded-2xl bg-bg-secondary/70 border border-border space-y-2.5">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={newTaskTitle}
+                        onChange={(e) => setNewTaskTitle(e.target.value)}
+                        placeholder={isAr ? 'بتشتغل على إيه دلوقتي؟' : 'What are you focusing on?'}
+                        className="w-full px-3 py-2 rounded-xl bg-bg-card border border-border text-xs font-semibold text-text-primary outline-none"
+                      />
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={5}
+                            max={480}
+                            step={5}
+                            value={newTaskEstMins}
+                            onChange={(e) => setNewTaskEstMins(Number(e.target.value))}
+                            className="w-16 px-2 py-1.5 rounded-lg bg-bg-card border border-border text-xs font-bold text-text-primary outline-none tabular-nums"
+                          />
+                          <span className="text-[11px] text-text-secondary">{isAr ? 'د' : 'm'}</span>
+                          <select
+                            value={newTaskPriority}
+                            onChange={(e) =>
+                              setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')
+                            }
+                            className="px-2 py-1.5 rounded-lg bg-bg-card border border-border text-xs font-semibold text-text-primary outline-none"
+                          >
+                            <option value="low">{isAr ? 'منخفضة' : 'Low'}</option>
+                            <option value="medium">{isAr ? 'متوسطة' : 'Medium'}</option>
+                            <option value="high">{isAr ? 'عالية' : 'High'}</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isCreatingTask || !newTaskTitle.trim()}
+                          className="px-4 py-1.5 rounded-full text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                          style={{ backgroundColor: phaseColor }}
+                        >
+                          {isCreatingTask ? '...' : isAr ? 'حفظ' : 'Save'}
+                        </button>
+                      </div>
+                    </div>
+                  </motion.form>
+                )}
+              </AnimatePresence>
+
+              {tasksLoading ? (
+                <p className="text-xs text-text-secondary py-6 text-center">
+                  {isAr ? 'جاري تحميل مهامك...' : 'Loading your tasks...'}
+                </p>
+              ) : pendingTasks.length > 0 ? (
+                <div className="space-y-1.5 max-h-[260px] overflow-y-auto no-scrollbar">
+                  {pendingTasks.map((task: any) => {
+                    const active = task.id === selectedTaskId;
+                    const priorityDot =
+                      task.priority === 'high'
+                        ? '#e06c75'
+                        : task.priority === 'medium'
+                          ? '#d99361'
+                          : '#6b9c75';
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        onClick={() => setSelectedTaskId(task.id)}
+                        className="w-full text-start p-3 rounded-2xl border transition-all flex items-center justify-between gap-2.5 cursor-pointer"
+                        style={
+                          active
+                            ? {
+                                backgroundColor: softPhaseBg,
+                                borderColor: `${phaseColor}55`,
+                              }
+                            : {
+                                backgroundColor: 'transparent',
+                                borderColor: 'transparent',
+                              }
+                        }
+                      >
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: priorityDot }}
+                          />
+                          <span
+                            className={`text-xs font-semibold truncate ${
+                              active ? 'text-text-primary' : 'text-text-primary/85'
+                            }`}
+                          >
+                            {task.title}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-text-secondary tabular-nums shrink-0 flex items-center gap-1">
+                          {task.estimated_min ? (
+                            <>
+                              <Clock className="w-3 h-3" />
+                              {task.spent_min || 0}/{task.estimated_min}m
+                            </>
+                          ) : task.due_date ? (
+                            <>
+                              <Calendar className="w-3 h-3" />
+                              {String(task.due_date).slice(5)}
+                            </>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowAddTask(true)}
+                  className="w-full py-6 rounded-2xl border border-dashed border-border text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-secondary/40 flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" style={{ color: phaseColor }} />
+                  <span>{isAr ? 'أضف أول مهمة للتركيز عليها' : 'Add your first focus task'}</span>
+                </button>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
+
+      {/* Refined Settings Modal */}
+      <AnimatePresence>
+        {showSettings && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setShowSettings(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              dir={isAr ? 'rtl' : 'ltr'}
+              className={`w-full max-w-md ${cardRadius} bg-bg-card border border-border text-text-primary shadow-2xl overflow-hidden`}
+            >
+              <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+                <h2 className={`${headingFont} font-bold text-lg`}>
+                  {isAr ? 'إعدادات المؤقت' : 'Timer Settings'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  className="p-1.5 rounded-full text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary mb-3">
+                    {isAr ? 'المدة (بالدقائق)' : 'Durations (minutes)'}
+                  </p>
+                  <div className="grid grid-cols-3 gap-3">
+                    <label className="space-y-1">
+                      <span className="text-xs font-semibold text-text-secondary">
+                        {isAr ? 'تركيز' : 'Focus'}
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={180}
+                        value={focusMins}
+                        onChange={(e) => persistSettings({ focus: Number(e.target.value) || 25 })}
+                        className="w-full px-3 py-2 rounded-xl bg-bg-secondary border border-border text-sm font-bold tabular-nums outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-xs font-semibold text-text-secondary">
+                        {isAr ? 'قصيرة' : 'Short'}
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={shortBreakMins}
+                        onChange={(e) => persistSettings({ short: Number(e.target.value) || 5 })}
+                        className="w-full px-3 py-2 rounded-xl bg-bg-secondary border border-border text-sm font-bold tabular-nums outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-xs font-semibold text-text-secondary">
+                        {isAr ? 'طويلة' : 'Long'}
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        value={longBreakMins}
+                        onChange={(e) => persistSettings({ long: Number(e.target.value) || 15 })}
+                        className="w-full px-3 py-2 rounded-xl bg-bg-secondary border border-border text-sm font-bold tabular-nums outline-none"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-3.5 pt-4 border-t border-border">
+                  {([
+                    {
+                      label: isAr ? 'تشغيل الاستراحة تلقائياً' : 'Auto-start breaks',
+                      checked: autoStartBreaks,
+                      toggle: () => persistSettings({ autoBreaks: !autoStartBreaks }),
+                    },
+                    {
+                      label: isAr ? 'تشغيل التركيز تلقائياً' : 'Auto-start focus rounds',
+                      checked: autoStartFocus,
+                      toggle: () => persistSettings({ autoFocus: !autoStartFocus }),
+                    },
+                    {
+                      label: isAr ? 'صوت تكتكة الساعة' : 'Clock ticking sound',
+                      checked: tickSoundEnabled,
+                      toggle: () => {
+                        const next = !tickSoundEnabled;
+                        persistSettings({ tick: next });
+                        if (next) playTickPreview();
+                      },
+                      isTick: true,
+                    },
+                  ]).map((item: any) => (
+                    <div key={item.label} className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-medium text-text-primary">{item.label}</span>
+                      <div className="flex items-center gap-2">
+                        {item.isTick && (
+                          <button
+                            type="button"
+                            onClick={playTickPreview}
+                            className="px-2.5 py-1 rounded-full bg-bg-secondary border border-border text-[11px] font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                          >
+                            {isAr ? 'تجربة' : 'Test'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={item.toggle}
+                          className="w-11 h-6 rounded-full transition-colors relative cursor-pointer"
+                          style={{
+                            backgroundColor: item.checked ? phaseColor : trackColor,
+                          }}
+                        >
+                          <span
+                            className={`w-4.5 h-4.5 rounded-full bg-white shadow absolute top-[3px] transition-all ${
+                              item.checked ? 'left-[22px]' : 'left-[3px]'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-sm font-medium text-text-primary">
+                      {isAr ? 'استراحة طويلة كل (جلسات)' : 'Long break every'}
+                    </span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={12}
+                      value={longBreakInterval}
+                      onChange={(e) => persistSettings({ interval: Number(e.target.value) || 4 })}
+                      className="w-16 px-2.5 py-1.5 rounded-xl bg-bg-secondary border border-border text-sm font-bold text-center tabular-nums outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-6 py-4 bg-bg-secondary/40 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  className="px-7 py-2 rounded-full text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  style={{ backgroundColor: phaseColor }}
+                >
+                  {isAr ? 'حفظ وإغلاق' : 'Done'}
                 </button>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
   );
 };
+
+export default PomodoroPage;

@@ -24,7 +24,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({
   onEdit,
   onDelete
 }) => {
-  const { language, addNotification } = useAppContext();
+  const { language, addNotification, requestConfirm } = useAppContext();
   const isAr = language === 'ar';
   
   const [project, setProject] = useState<Project | null>(null);
@@ -318,7 +318,14 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({
   };
 
   const handleDelete = async () => {
-    if (confirm(isAr ? "هل أنت متأكد من رغبتك في حذف هذا المشروع؟" : "Are you sure you want to delete this project?")) {
+    const ok = await requestConfirm({
+      title: isAr ? 'حذف المشروع' : 'Delete project',
+      message: isAr ? 'هل أنت متأكد من رغبتك في حذف هذا المشروع؟' : 'Are you sure you want to delete this project?',
+      confirmText: isAr ? 'حذف' : 'Delete',
+      cancelText: isAr ? 'إلغاء' : 'Cancel',
+      danger: true,
+    });
+    if (ok) {
       onDelete(projectId);
     }
   };

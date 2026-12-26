@@ -133,10 +133,12 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
 
         <div className="space-y-4 pt-2">
           <div className="flex items-center justify-between">
-            <label className="text-[10px] font-bold text-text-secondary uppercase tracking-widest ml-1">Target times</label>
+            <label htmlFor="habit-target-times-slider" className="text-[10px] font-bold text-text-secondary uppercase tracking-widest ml-1">Target times</label>
             <span className="text-xl font-display font-bold text-accent">{form.target_per_day}×</span>
           </div>
           <input 
+            id="habit-target-times-slider"
+            aria-label="Target times per day"
             type="range" min={1} max={10} step={1}
             value={form.target_per_day}
             onChange={e => setForm({...form, target_per_day: Number(e.target.value)})}

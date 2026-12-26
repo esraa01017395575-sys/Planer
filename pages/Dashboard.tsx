@@ -3,9 +3,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Sparkles, Calendar, Clock, Play, CheckCircle2, 
   ChevronRight, ArrowUpRight, Target, Activity,
-  Zap, Brain, Star, Flame, RefreshCcw, MoreHorizontal, Settings, Trash2, Heart,
+  Zap, Star, Flame, RefreshCcw, MoreHorizontal, Settings, Trash2, Heart,
   Eye, EyeOff
 } from 'lucide-react';
+import { CoachMarkIcon } from '../components/ui/CoachIcons';
 import { Link, useLocation } from 'wouter';
 import { format, isBefore, startOfToday, addDays, parseISO } from 'date-fns';
 import { formatTime12h } from '../lib/utils';
@@ -18,7 +19,22 @@ import {
 import { useAppContext } from '../context/AppContext';
 import { LoadingState, SkeletonCard } from '../components/ui/LoadingState';
 import { TaskFormSheet } from '../components/TaskFormSheet';
-import { ICONS } from '../components/habits/HabitFormModal';
+import { ICONS, HabitFormModal, HabitForm } from '../components/habits/HabitFormModal';
+import { useCreateHabit } from '../lib/hooks';
+import { MoodHeroBanner } from '../components/mood/MoodHeroBanner';
+import { MoodHabitsGrid } from '../components/mood/MoodHabitsGrid';
+import { WaterTrackerCard } from '../components/mood/WaterTrackerCard';
+import { MoodCheckinCard } from '../components/mood/MoodCheckinCard';
+import { TopThreeAndSchedule } from '../components/mood/TopThreeAndSchedule';
+import { LibraryBookshelfCard } from '../components/mood/LibraryBookshelfCard';
+import { SleepMoonCard } from '../components/mood/SleepMoonCard';
+import {
+  OrchardCard,
+  BreatheCard,
+  LifeBalanceCard,
+  ConsistencyHeatmapCard,
+} from '../components/mood/BottomMoodWidgets';
+import { MoodTwoDashboard } from '../components/mood/MoodTwoDashboard';
 
 const getHabitIconElement = (emojiKey: string, category: string) => {
   const iconItem = ICONS.find((i) => i.key === emojiKey);
@@ -30,7 +46,8 @@ const getHabitIconElement = (emojiKey: string, category: string) => {
 };
 
 export const Dashboard = () => {
-  const { t, language, addNotification } = useAppContext();
+  const { t, language, moodPreset, addNotification, requestConfirm } = useAppContext();
+  const isMood = moodPreset !== 'classic';
   const todayDateStr = format(new Date(), 'yyyy-MM-dd');
   
   const { data: schedule, isLoading: loadSchedule } = useGetDailySchedule({ date: todayDateStr });
@@ -42,9 +59,22 @@ export const Dashboard = () => {
   const { data: profile, loading: loadProfile } = useGetProfile();
 
   const { mutate: completeHabit } = useCompleteHabit();
+  const { mutate: createHabit, isPending: isCreatingHabit } = useCreateHabit();
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: deleteTask } = useDeleteTask();
   const { toggleFavorite } = useToggleFavorite();
+
+  const [showHabitModal, setShowHabitModal] = useState(false);
+  const [habitForm, setHabitForm] = useState<HabitForm>({
+    title: '',
+    icon: 'focus',
+    category: 'health',
+    frequency: 'daily',
+    target_per_day: 1,
+    xp_per_complete: 20,
+    reminder_time: '',
+    reminders: [],
+  });
 
   const isFavorited = (sourceId: string) => {
     return favorites?.some((f: any) => f.source_id === sourceId);
@@ -61,13 +91,18 @@ export const Dashboard = () => {
     }
   }, [loadSchedule, loadHabits, loadTasks, loadProfile]);
 
-  const handleReschedule = (task: any, option: '24h' | 'tomorrow' | 'next_week' | 'calendar' | 'delete') => {
+  const handleReschedule = async (task: any, option: '24h' | 'tomorrow' | 'next_week' | 'calendar' | 'delete') => {
     if (option === 'delete') {
-      const confirmDelete = confirm(
-        language === 'ar' 
-          ? "هل أنت متأكد من حذف هذه المهمة نهائياً؟" 
-          : "Are you sure you want to delete this task permanently?"
-      );
+      const confirmDelete = await requestConfirm({
+        title: language === 'ar' ? 'حذف المهمة' : 'Delete task',
+        message:
+          language === 'ar'
+            ? 'هل أنت متأكد من حذف هذه المهمة نهائياً؟'
+            : 'Are you sure you want to delete this task permanently?',
+        confirmText: language === 'ar' ? 'حذف' : 'Delete',
+        cancelText: language === 'ar' ? 'إلغاء' : 'Cancel',
+        danger: true,
+      });
       if (!confirmDelete) return;
 
       deleteTask({ id: task.id }, { 
@@ -145,6 +180,209 @@ export const Dashboard = () => {
     return 'good_night';
   };
 
+  const activeHabits = (habits || []).filter((h: any) => h.is_active !== false);
+  const doneHabitsCount = activeHabits.filter((h: any) => h.completed_today).length;
+  const maxStreak = (habits || []).reduce((max: number, h: any) => Math.max(max, h.current_streak || 0), 0);
+  const xpToday = activeHabits
+    .filter((h: any) => h.completed_today)
+    .reduce((sum: number, h: any) => sum + (h.xp_per_complete || 20), 0);
+
+  const handleSaveMoodHabit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!habitForm.title.trim()) return;
+    createHabit(
+      {
+        data: {
+          title: habitForm.title,
+          emoji: habitForm.icon,
+          category: habitForm.category,
+          frequency: habitForm.frequency,
+          target_per_day: habitForm.target_per_day,
+          xp_per_complete: habitForm.xp_per_complete,
+          reminder_time: habitForm.reminder_time || null,
+          reminders: habitForm.reminders,
+          is_active: true,
+        },
+      },
+      {
+        onSuccess: () => {
+          addNotification(t('habit_created'), 'success');
+          setShowHabitModal(false);
+          setHabitForm({
+            title: '',
+            icon: 'focus',
+            category: 'health',
+            frequency: 'daily',
+            target_per_day: 1,
+            xp_per_complete: 20,
+            reminder_time: '',
+            reminders: [],
+          });
+          refetchHabits();
+        },
+      },
+    );
+  };
+
+  if (moodPreset === 'mood-2') {
+    return (
+      <>
+        <MoodTwoDashboard
+          userName={profile?.name || (language === 'ar' ? 'صديقي' : 'Friend')}
+          habits={habits || []}
+          tasks={todayTasksCombined}
+          onCompleteHabit={async (habit) => {
+            await completeHabit(
+              { id: habit.id },
+              {
+                onSuccess: () => {
+                  refetchHabits();
+                  addNotification(t('habit_logged'), 'success');
+                },
+              },
+            );
+          }}
+          onAddHabit={() => setShowHabitModal(true)}
+          onToggleTask={(task) => {
+            const nextStatus = task.status === 'done' ? 'todo' : 'done';
+            updateTask(
+              { id: task.id, data: { status: nextStatus } },
+              {
+                onSuccess: () => {
+                  refetchTasks();
+                  if (nextStatus === 'done') addNotification(t('task_completed_xp'), 'success');
+                },
+              },
+            );
+          }}
+        />
+        <HabitFormModal
+          show={showHabitModal}
+          onClose={() => setShowHabitModal(false)}
+          editingHabit={null}
+          formData={habitForm}
+          setFormData={setHabitForm}
+          onSave={handleSaveMoodHabit}
+          isPending={isCreatingHabit}
+        />
+      </>
+    );
+  }
+
+  if (isMood) {
+    return (
+      <div className="space-y-5 pb-12 animate-in fade-in duration-500">
+        {/* 1. Dynamic Landscape Hero Banner */}
+        <MoodHeroBanner
+          userName={profile?.name || (language === 'ar' ? 'صديقي' : 'Friend')}
+          doneHabits={doneHabitsCount}
+          totalHabits={activeHabits.length}
+          streakDays={maxStreak}
+          xpToday={xpToday}
+        />
+
+        {/* 2. Habits Grid (Left 8 cols) + Drink Water & Mood Check-in (Right 4 cols) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          <div className="xl:col-span-8">
+            <MoodHabitsGrid
+              habits={habits || []}
+              onComplete={async (habit) => {
+                await completeHabit(
+                  { id: habit.id },
+                  {
+                    onSuccess: () => {
+                      refetchHabits();
+                      addNotification(t('habit_logged'), 'success');
+                    },
+                  },
+                );
+              }}
+              onAddNew={() => setShowHabitModal(true)}
+            />
+          </div>
+          <div className="xl:col-span-4 flex flex-col gap-4">
+            <div className="flex-1">
+              <WaterTrackerCard />
+            </div>
+            <MoodCheckinCard />
+          </div>
+        </div>
+
+        {/* 3. Top 3 Today + Today's Schedule Curved Timeline */}
+        <TopThreeAndSchedule
+          tasks={todayTasksCombined}
+          onToggleTask={(task) => {
+            const nextStatus = task.status === 'done' ? 'todo' : 'done';
+            updateTask(
+              { id: task.id, data: { status: nextStatus } },
+              {
+                onSuccess: () => {
+                  refetchTasks();
+                  if (nextStatus === 'done') addNotification(t('task_completed_xp'), 'success');
+                },
+              },
+            );
+          }}
+          onEditTask={(task) => setEditingTask(task)}
+        />
+
+        {/* 4. Library Bookshelf (Left 8 cols) + Sleep Moon Tracker (Right 4 cols) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-8">
+            <LibraryBookshelfCard />
+          </div>
+          <div className="lg:col-span-4">
+            <SleepMoonCard />
+          </div>
+        </div>
+
+        {/* 5. Orchard + Breathe + Life Balance */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+          <OrchardCard
+            level={userXP?.level || 1}
+            currentXp={userXP?.current_xp || 0}
+            nextLevelXp={userXP?.next_level_xp || 100}
+            streakDays={maxStreak}
+            xpToday={xpToday}
+            bloomedCount={doneHabitsCount}
+          />
+          <BreatheCard />
+          <LifeBalanceCard habits={habits || []} tasks={allTasks || []} />
+        </div>
+
+        {/* 6. Consistency 37-week Heatmap */}
+        <ConsistencyHeatmapCard habits={habits || []} tasks={allTasks || []} />
+
+        <AnimatePresence>
+          {editingTask && (
+            <TaskFormSheet
+              currentUser={null}
+              editingTask={editingTask}
+              isAdding={false}
+              onClose={() => setEditingTask(null)}
+              onSuccess={() => {
+                refetchTasks();
+                setEditingTask(null);
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          <HabitFormModal
+            form={habitForm}
+            setForm={setHabitForm}
+            isOpen={showHabitModal}
+            onClose={() => setShowHabitModal(false)}
+            onSave={handleSaveMoodHabit}
+            isSaving={isCreatingHabit}
+            t={t}
+          />
+        </AnimatePresence>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* Header Section */}
@@ -187,7 +425,7 @@ export const Dashboard = () => {
         className="relative overflow-hidden glass-card p-8 border-accent/20 bg-gradient-to-br from-accent/5 to-indigo-500/5 group"
       >
         <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:opacity-20 transition-opacity">
-          <Brain size={120} className="text-accent" />
+          <CoachMarkIcon size={120} className="text-accent" />
         </div>
         <div className="relative z-10 max-w-3xl">
           <h2 className="text-xs font-bold text-accent uppercase tracking-widest mb-4 flex items-center gap-2">

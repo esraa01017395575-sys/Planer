@@ -195,7 +195,7 @@ export const PrivacyPage = () => {
 
           <div className="pt-8 border-t border-border/20 text-center">
             <Link href="/">
-              <button className="px-6 py-3 rounded-2xl bg-accent text-white font-bold text-xs hover:bg-accent-glow transition-all active:scale-95 cursor-pointer">
+              <button className="px-6 py-3 rounded-2xl bg-accent text-white font-bold text-xs hover:bg-accent/90 transition-all active:scale-95 cursor-pointer">
                 {isAr ? "فهمت وموافق" : "I Agree & Perfect"}
               </button>
             </Link>

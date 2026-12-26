@@ -1,6 +1,7 @@
 import React from "react";
 import { format, addDays, isSameDay } from "date-fns";
-import { ChevronRight, Zap, Settings, Calendar, Plus } from "lucide-react";
+import { ChevronRight, Zap, Calendar, Plus } from "lucide-react";
+import { useLocation } from "wouter";
 
 interface TaskHeaderProps {
   t: (key: string) => string;
@@ -49,6 +50,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({
   setView,
   onNewTask,
 }) => {
+  const [, setLocation] = useLocation();
   return (
     <header id="task-header" className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 lg:gap-6 pb-2">
       <div className="flex items-center gap-6 flex-1">
@@ -114,50 +116,35 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 flex-wrap">
         <button
-          onClick={() => setIsFocusMode(!isFocusMode)}
-          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border ${
-            isFocusMode
-              ? "bg-orange-500/10 border-orange-500 text-orange-500"
-              : "bg-bg-secondary border-border text-text-secondary hover:text-text-primary"
-          }`}
+          type="button"
+          onClick={() => {
+            setIsFocusMode(!isFocusMode);
+            setLocation('/pomodoro');
+          }}
+          className="px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border bg-accent/10 border-accent/30 text-accent hover:bg-accent hover:text-white cursor-pointer"
         >
-          <Zap className={`w-4 h-4 ${isFocusMode ? "fill-current" : ""}`} />
-          Focus Mode
+          <Zap className="w-4 h-4 fill-current" />
+          {language === "ar" ? "وضع التركيز" : "Focus Mode"}
         </button>
 
-        <div className="flex items-center gap-1 bg-bg-secondary p-1 rounded-xl border border-border">
-          <button
-            onClick={() => setView("kanban")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              view === "kanban"
-                ? "bg-accent text-white shadow-lg shadow-accent/20"
-                : "text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5" />
-            Board
-          </button>
-          <button
-            onClick={() => setView("calendar")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              view === "calendar"
-                ? "bg-accent text-white shadow-lg shadow-accent/20"
-                : "text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            Calendar
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setLocation('/calendar')}
+          className="px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border bg-bg-secondary border-border text-text-secondary hover:text-text-primary hover:border-accent/40 cursor-pointer"
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          {language === "ar" ? "التقويم" : "Calendar"}
+        </button>
 
         <button
+          type="button"
           onClick={onNewTask}
-          className="bg-accent text-accent-foreground px-6 py-2.5 rounded-xl font-bold text-sm shadow-xl shadow-accent/20 hover:scale-105 active:scale-95 transition-all flex items-center gap-2"
+          className="bg-accent text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-sm hover:opacity-90 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
         >
-          <Plus className="w-5 h-5" />
-          New Task
+          <Plus className="w-4 h-4" />
+          {language === "ar" ? "مهمة جديدة" : "New Task"}
         </button>
       </div>
     </header>

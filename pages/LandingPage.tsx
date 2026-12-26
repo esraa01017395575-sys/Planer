@@ -1,1287 +1,1068 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  CheckCircle2, Brain, Sparkles, Target, 
-  Calendar, ArrowRight, Zap, ListTodo, Shield, Star, Globe, Compass, Play, FileText, BarChart,
-  Volume2, Heart, Award, Flame, Hourglass, HelpCircle, Check, RotateCcw, MessageSquare, Bell, ArrowLeft
+import { AccentStarIcon } from '../components/ui/CoachIcons';
+import {
+  Sun,
+  Moon,
+  Check,
+  ArrowRight,
+  ArrowLeft,
+  ArrowDown,
+  BookOpen,
+  Calendar,
+  BarChart3,
+  StickyNote,
+  Droplets,
+  Bell,
+  ChevronDown,
+  Plus,
+  Minus,
+  CheckSquare,
+  Timer,
+  Smile,
+  Meh,
+  Frown,
+  Laugh,
+  CloudRain,
+  Globe,
+  Flower2,
 } from 'lucide-react';
-import { useAppContext } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
-import { ScrollTransformation } from '../components/ScrollTransformation';
+import { useAppContext, MOOD_PRESETS_META, MoodPreset } from '../context/AppContext';
 
-// High-fidelity sound effects using browser Web Audio API
-const playLandingSound = (type: 'chime' | 'tick' | 'success') => {
-  try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+type PreviewTab = 'daily' | 'calendar' | 'insights' | 'notes';
 
-    if (type === 'tick') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(320, now);
-      gain.gain.setValueAtTime(0.05, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.06);
-    } else if (type === 'chime') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setTargetAtTime(880, now, 0.1);
-      gain.gain.setValueAtTime(0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.5);
+interface DemoHabit {
+  id: string;
+  labelEn: string;
+  labelAr: string;
+  detailEn: string;
+  detailAr: string;
+  done: boolean;
+}
 
-      setTimeout(() => {
-        try {
-          const osc2 = ctx.createOscillator();
-          const gain2 = ctx.createGain();
-          osc2.type = 'sine';
-          osc2.frequency.setTargetAtTime(1318.51, ctx.currentTime, 0.08);
-          gain2.gain.setValueAtTime(0.06, ctx.currentTime);
-          gain2.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.3);
-          osc2.connect(gain2);
-          gain2.connect(ctx.destination);
-          osc2.start();
-          osc2.stop(ctx.currentTime + 0.4);
-        } catch (e) {}
-      }, 70);
-    } else if (type === 'success') {
-      const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
-      notes.forEach((freq, idx) => {
-        setTimeout(() => {
-          try {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, ctx.currentTime);
-            gain.gain.setValueAtTime(0.08, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.4);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.45);
-          } catch(e){}
-        }, idx * 100);
-      });
-    }
-  } catch(e) {
-    console.warn("Web Audio not supported yet or gesture blocked:", e);
-  }
-};
+const INITIAL_DEMO_HABITS: DemoHabit[] = [
+  { id: 'h1', labelEn: 'Morning walk', labelAr: 'مشي صباحي', detailEn: '25 min', detailAr: '٢٥ دقيقة', done: true },
+  { id: 'h2', labelEn: 'Deep work', labelAr: 'تركيز عميق', detailEn: '90 min', detailAr: '٩٠ دقيقة', done: true },
+  { id: 'h3', labelEn: 'Read 20 pages', labelAr: 'قراءة ٢٠ صفحة', detailEn: 'Evening', detailAr: 'مساءً', done: false },
+  { id: 'h4', labelEn: 'Evening stretch', labelAr: 'تمارين إطالة', detailEn: '10 min', detailAr: '١٠ دقائق', done: false },
+];
 
-const translations = {
-  en: {
-    badge: "The ultimate AI-powered system",
-    title1: "Organize your life.",
-    title2: "Empower your future.",
-    subtitle: "More than just a to-do list. Life OS is your personal AI-powered workspace to manage tasks, track habits, build plans, and unlock your highest potential with premium sounds and interactive mentoring.",
-    getStarted: "Start Your Journey",
-    viewDemo: "Sign In",
-    exploreSandbox: "Play With Life OS Simulator Below! 👇",
-    exploreSandboxAr: "جرب محاكي النظام التفاعلي بالأسفل! 👇",
-    featuresTitle: "Everything you need to thrive",
-    featuresSubtitle: "A seamlessly integrated ecosystem of tools designed for deep work.",
-    aiCoachTitle: "AI Career & Performance Coach",
-    aiCoachDesc: "Chat with a specialized AI assistant that acts as a performance coach. Generates actionable step-by-step strategies, breaks down massive goals, and gives daily feedback in conversational Egyptian Arabic or English.",
-    tasksTitle: "Smart Task Boards",
-    tasksDesc: "Kanban boards with subtask automation, rescheduling workflow, and timezone-aligned alerts.",
-    habitsTitle: "Habits Tracker",
-    habitsDesc: "Build unbreakable habits with fire streaks, custom emoji indicators, and localized alarms.",
-    pomoTitle: "Pomodoro & Deep Focus",
-    pomoDesc: "Enter absolute flow state with integrated Pomodoro timers, ticking clock cues, and a distraction-free widget.",
-    plansTitle: "Strategic Roadmapping",
-    plansDesc: "Formulate custom monthly blueprints designed by your AI mentor aligning with your active goals.",
-    howItWorks: "How It Works",
-    howItWorksDesc: "Three quick steps to full life mastery.",
-    step1Title: "1. Create Your Profile",
-    step1Desc: "Setup your life onboarding parameters and preferred mentoring styles.",
-    step2Title: "2. Define Goals & Habits",
-    step2Desc: "Set up multi-timeframe targets and configure daily repetition habits.",
-    step3Title: "3. Perform with AI Coaching",
-    step3Desc: "Track daily checklists, get tactical AI guidance, and build continuous streaks.",
-    ctaTitle: "Ready to transform your lifestyle?",
-    ctaDesc: "Join high-performers who have taken absolute control of their time and accelerated their growth.",
-    ctaBtn: "Create Free Account",
-    footerText: "Life OS. All rights reserved.",
-    backToDashboard: "Go to Dashboard"
-  },
-  ar: {
-    badge: "نظام الإنتاجية المتكامل بالذكاء الاصطناعي",
-    title1: "نظّم حياتك اليومية.",
-    title2: "ابنِ مستقبلك المثالي.",
-    subtitle: "أكثر من مجرد قائمة مهام عادية. نظام إدارة الحياة المتكامل (Life OS) هو مساحتك الشخصية الذكية لإدارة المهام، تتبع عاداتك، وضع الخطط الاستراتيجية، وإطلاق كامل قواك الإبداعية مع أصوات تفاعلية كلاسيكية.",
-    getStarted: "ابدأ رحلتك الآن",
-    viewDemo: "تسجيل الدخول",
-    exploreSandbox: "جرب محاكي النظام التفاعلي بالأسفل! 👇",
-    exploreSandboxAr: "جرب محاكي النظام التفاعلي بالأسفل! 👇",
-    featuresTitle: "كل ما تحتاجه للتميز والنمو",
-    featuresSubtitle: "منظومة متكاملة من الأدوات الإبداعية المصممة خصيصاً للعمل العميق وجلسات التركيز الفائقة.",
-    aiCoachTitle: "الكوتش وموجه التطوير المهني بالذكاء الاصطناعي",
-    aiCoachDesc: "تحدث مع المساعد الشخصي الذي يعمل ككوتش لتطوير أدائك اليومي والمهني، وتوليد خطط استراتيجية مخصصة، وتفتيت الأهداف الكبيرة، وتوفير التوجيه باللهجة المصرية العامية أو إنجليزية.",
-    tasksTitle: "لوحة المهام الذكية",
-    tasksDesc: "لوحات كانبان متطورة، وجدولة ذكية للمهام وجدولة معلقة، مع تنبيهات وتذكيرات دقيقة متوافقة مع توقيتك المحلي.",
-    habitsTitle: "متتبع العادات اليومية",
-    habitsDesc: "بنِ عادات يومية حاسمة مع سلاسل الالتزام (Streaks)، وتذكيرات إشعارات مخصصة، وإحصائيات بصرية لتقدم تقدمك.",
-    pomoTitle: "بومودورو والتركيز العميق",
-    pomoDesc: "ادخل في حالة التركيز القصوى مع مؤقت البومودورو المدمج، مدعوماً بأصوات النبض وساعة الحائط التنبيهية الهادفة.",
-    plansTitle: "الخطط الاستراتيجية الشهرية",
-    plansDesc: "صمم خطط عمل تفصيلية لشهرك بالتنسيق مع أهدافك النشطة وبدعم مباشر ومؤثر من كوتش الذكاء الاصطناعي.",
-    howItWorks: "كيف تعمل المنظومة؟",
-    howItWorksDesc: "ثلاث خطوات بسيطة نحو السيطرة الكاملة على يومك وجدول أعمالك.",
-    step1Title: "١. أنشئ ملفك التعريفي",
-    step1Desc: "أجب عن بعض أسئلة حول اهتماماتك وطريقة التوجيه والمتابعة المفضلة لديك.",
-    step2Title: "٢. حدد أهدافك وعاداتك",
-    step2Desc: "ضع أهدافك قصيرة وطويلة الأمد، واقرنها بـالعادات اليومية التي تبني نجاحك.",
-    step3Title: "٣. ابدأ الإنتاج مع كوتش الذكاء الاصطناعي",
-    step3Desc: "تابع عاداتك اليومية، وتلقّى اقتراحات ذكية يومية، وابنِ سلاسل متكاملة بلا انقطاع.",
-    ctaTitle: "هل أنت مستعد لتغيير أسلوب حياتك تماماً؟",
-    ctaDesc: "انضم الآن إلى النخبة والمتميزين الذين استعادوا السيطرة الكاملة على أوقاتهم وضاعفوا كفاءتهم اليومية.",
-    ctaBtn: "أنشئ حسابك المجاني",
-    footerText: "جميع الحقوق محفوظة لنظام إدارة الحياة الذكي.",
-    backToDashboard: "الذهاب للوحة التحكم"
-  }
-};
+const DEMO_MOODS = [
+  { id: 1, icon: CloudRain, labelEn: 'Low', labelAr: 'مرهق' },
+  { id: 2, icon: Frown, labelEn: 'Down', labelAr: 'هادئ' },
+  { id: 3, icon: Meh, labelEn: 'Steady', labelAr: 'متوازن' },
+  { id: 4, icon: Smile, labelEn: 'Good', labelAr: 'رايق' },
+  { id: 5, icon: Laugh, labelEn: 'Great', labelAr: 'ممتاز' },
+];
 
-export const LandingPage = () => {
+const DEMO_BOOKS = [
+  { id: 'b1', titleEn: 'Atomic Habits', titleAr: 'العادات الذرية', pages: '184 / 320', pct: 58, tone: '#c48f6e' },
+  { id: 'b2', titleEn: 'Deep Work', titleAr: 'العمل العميق', pages: '240 / 296', pct: 81, tone: '#5c8596' },
+  { id: 'b3', titleEn: 'Four Thousand Weeks', titleAr: 'أربعة آلاف أسبوع', pages: '112 / 288', pct: 39, tone: '#7c8b6f' },
+];
+
+export default function LandingPage() {
   const [, setLocation] = useLocation();
-  const { language, setLanguage } = useAppContext();
+  const { language, setLanguage, mode, toggleMode, moodPreset, setMoodPreset } = useAppContext();
+  const isAr = language === 'ar';
+  const isDark = mode === 'dark';
+
   const [hasSession, setHasSession] = useState(false);
+  const [activePreview, setActivePreview] = useState<PreviewTab>('daily');
+  const [expandedFaq, setExpandedFaq] = useState<number | null>(0);
 
-  // Playground Sandbox State
-  const [activeTab, setActiveTab] = useState<'tasks' | 'habits' | 'pomo' | 'ai'>('tasks');
-  const [xpPoints, setXpPoints] = useState(120);
-  const [floatingXps, setFloatingXps] = useState<{id: number, text: string, x: number, y: number}[]>([]);
-  
-  // Custom interactive simulator data
-  const [playTasks, setPlayTasks] = useState([
-    { id: 1, text: 'Analyze Q3 Tech Strategy with Coach 🧠', completed: false },
-    { id: 2, text: 'Record English-Arabic pitch guidelines 🎙️', completed: false },
-    { id: 3, text: 'Deploy custom sound effects 🔔', completed: false },
-  ]);
-
-  const [playHabits, setPlayHabits] = useState([
-    { id: 1, title: 'Deep Work Session 💻', streak: 5, completed: false },
-    { id: 2, title: 'Gym Workout & Breathing 🧘', streak: 12, completed: false },
-  ]);
-
-  // Pomodoro Simulator State
-  const [pomoSecs, setPomoSecs] = useState(15);
-  const [isPomoRunning, setIsPomoRunning] = useState(false);
-  const [pomoFinished, setPomoFinished] = useState(false);
-
-  // AI Conversational Coach simulator
-  const [aiCoachVibe, setAiCoachVibe] = useState<'strategic' | 'egyptian'>('egyptian');
-  const [chatMessages, setChatMessages] = useState<{sender: 'user' | 'coach', text: string}[]>([
-    { sender: 'coach', text: 'أهلاً بيك يا بطل! جاهز نكتسح المهام النهاردة ونبني عادات جبارة؟ قولي حاسس بإيه؟ 🚀' }
-  ]);
-  const [isAiTyping, setIsAiTyping] = useState(false);
-
-  // Personality Quiz State
-  const [quizStep, setQuizStep] = useState(1);
-  const [quizAnswers, setQuizAnswers] = useState<string[]>([]);
-  const [quizFinished, setQuizFinished] = useState(false);
+  // Interactive demo state inside the hero canvas
+  const [demoHabits, setDemoHabits] = useState<DemoHabit[]>(INITIAL_DEMO_HABITS);
+  const [demoWater, setDemoWater] = useState(5);
+  const [demoMood, setDemoMood] = useState(4);
 
   useEffect(() => {
+    let active = true;
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setHasSession(!!session);
+      if (active) setHasSession(!!session);
     });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const isAr = language === 'ar';
-  const t = translations[isAr ? 'ar' : 'en'];
+  const currentMeta = MOOD_PRESETS_META.find((m) => m.id === moodPreset) || MOOD_PRESETS_META[0];
+  const activeAccent = isDark ? currentMeta.darkAccent : currentMeta.lightAccent;
+  const activeBg = isDark ? currentMeta.darkBg : currentMeta.lightBg;
+  const activeCard = isDark ? currentMeta.darkCard : currentMeta.lightCard;
+  const doneHabitCount = demoHabits.filter((h) => h.done).length;
+  const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
 
-  const handleGetStarted = () => {
+  const handlePrimaryAction = () => {
     setLocation(hasSession ? '/dashboard' : '/auth');
   };
 
-  const toggleLanguage = () => {
-    setLanguage(isAr ? 'en' : 'ar');
+  const toggleDemoHabit = (id: string) => {
+    setDemoHabits((prev) => prev.map((h) => (h.id === id ? { ...h, done: !h.done } : h)));
   };
 
-  // Helper to trigger floating XP gain visual bubbles
-  const triggerXpGain = (amount: number, label: string = '+XP') => {
-    setXpPoints(p => p + amount);
-    const id = Date.now();
-    const x = Math.floor(Math.random() * 80) + 10;
-    const y = Math.floor(Math.random() * 40) + 10;
-    setFloatingXps(prev => [...prev, { id, text: `${label} +${amount}`, x, y }]);
-    setTimeout(() => {
-      setFloatingXps(prev => prev.filter(item => item.id !== id));
-    }, 1200);
-  };
+  const features = [
+    {
+      num: '01',
+      icon: Flower2,
+      titleEn: 'Habits & Daily Care',
+      titleAr: 'العادات والعناية اليومية',
+      descEn: 'Build steady routines alongside your daily water glasses, mood check-ins, and sleep duration in one quiet view.',
+      descAr: 'تابع عاداتك اليومية مع أكواب المياه، وحالتك المزاجية، وساعات النوم في مساحة واحدة هادئة ومريحة.',
+    },
+    {
+      num: '02',
+      icon: BookOpen,
+      titleEn: 'Personal Library Shelf',
+      titleAr: 'مكتبتك الشخصية',
+      descEn: 'Organize books you are reading, update page progress effortlessly, and keep your finished shelf synced across devices.',
+      descAr: 'نظم الكتب التي تقرؤها، وحدّث تقدم الصفحات بسهولة، واحتفظ برف كتبك المكتملة متزامنًا على كل أجهزتك.',
+    },
+    {
+      num: '03',
+      icon: Calendar,
+      titleEn: 'Calendar & Tasks',
+      titleAr: 'التقويم والمهام',
+      descEn: 'Plan across day, week, and month views with tasks and custom calendar events saved directly to your account.',
+      descAr: 'خطط ليومك وأسبوعك وشهرك مع ربط المهام والأحداث الشخصية وحفظها مباشرة في حسابك.',
+    },
+    {
+      num: '04',
+      icon: BarChart3,
+      titleEn: 'Real-Data Insights',
+      titleAr: 'إحصائيات حقيقية من بياناتك',
+      descEn: 'Dynamic charts, activity heatmaps, and completion breakdowns calculated straight from your actual records.',
+      descAr: 'رسوم بيانية تفاعلية وخريطة نشاط ومعدلات إنجاز مبنية بالكامل على سجلاتك الفعلية بدون أي تخمين.',
+    },
+    {
+      num: '05',
+      icon: StickyNote,
+      titleEn: 'Notes, Projects & Focus',
+      titleAr: 'الملاحظات والمشاريع والتركيز',
+      descEn: 'Link notes with @ mentions, break projects into milestones, track logged time, and run Pomodoro focus sessions.',
+      descAr: 'اربط ملاحظاتك بالإشارة @، وقسم مشاريعك لمراحل واضحة، وسجل وقت العمل مع مؤقت بومودورو.',
+    },
+    {
+      num: '06',
+      icon: Bell,
+      titleEn: 'Calm Alerts & Sounds',
+      titleAr: 'تنبيهات هادئة مع صوت',
+      descEn: 'Receive in-app reminders with an audible chime you can test anytime, and swipe notifications aside to dismiss.',
+      descAr: 'استقبل تنبيهاتك داخل التطبيق مع صوت ناعم يمكنك تجربته فورًا، واسحب أي إشعار جانبًا لإخفائه بسهولة.',
+    },
+  ];
 
-  // 1. Task Simulation Handler
-  const togglePlayTask = (id: number) => {
-    setPlayTasks(prev => prev.map(task => {
-      if (task.id === id) {
-        const nextState = !task.completed;
-        if (nextState) {
-          playLandingSound('chime');
-          triggerXpGain(15, 'DONE');
-        }
-        return { ...task, completed: nextState };
-      }
-      return task;
-    }));
-  };
+  const previewTabs: { id: PreviewTab; labelEn: string; labelAr: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: 'daily', labelEn: 'Daily Care', labelAr: 'اليوميات', icon: Droplets },
+    { id: 'calendar', labelEn: 'Calendar', labelAr: 'التقويم', icon: Calendar },
+    { id: 'insights', labelEn: 'Insights', labelAr: 'الإحصائيات', icon: BarChart3 },
+    { id: 'notes', labelEn: 'Focus & Notes', labelAr: 'التركيز والملاحظات', icon: Timer },
+  ];
 
-  // 2. Habit Simulation Handler
-  const togglePlayHabit = (id: number) => {
-    setPlayHabits(prev => prev.map(habit => {
-      if (habit.id === id) {
-        const nextState = !habit.completed;
-        if (nextState) {
-          playLandingSound('success');
-          triggerXpGain(25, 'STREAK 🔥');
-          return { ...habit, completed: true, streak: habit.streak + 1 };
-        } else {
-          return { ...habit, completed: false, streak: habit.streak - 1 };
-        }
-      }
-      return habit;
-    }));
-  };
+  const faqs = [
+    {
+      qEn: 'What is the difference between a Mood and Color Palettes?',
+      qAr: 'ما الفرق بين الـ Mood وألوان الموقع؟',
+      aEn: 'A Mood transforms the entire vibe, layout, typography, cards, and background — Classic (modern glass workspace), Mood 1 (illustrated botanical garden & linen cards), and Mood 2 (dotted editorial journal with circular progress rings). Each Mood has its own Light and Dark version, and Classic lets you freely pick from 8 accent colors inside Settings.',
+      aAr: 'الـ Mood يغيّر فايب الموقع بالكامل وتصميمه وخطوطه وبطاقاته — كلاسيك (تصميم عصري زجاجي)، Mood 1 (الحديقة الدافئة ببانر طبيعة مرسوم)، وMood 2 (مفكرة ناعمة بخلفية منقطة وحلقات تقدم دائرية). لكل مود وضع فاتح وداكن مستقل، وتقدر كمان تغير ألوان التمييز براحتك من الإعدادات.',
+    },
+    {
+      qEn: 'Are my water logs, mood, sleep, books, and events synced?',
+      qAr: 'هل يتم حفظ سجلات المياه والمزاج والنوم والكتب والأحداث؟',
+      aEn: 'Yes. Daily trackers, your library shelf, calendar events, tasks, habits, notes, and projects all sync with your Supabase account with instant local caching so everything feels immediate.',
+      aAr: 'نعم، تتزامن المتتبعات اليومية، ومكتبة الكتب، وأحداث التقويم، والمهام، والعادات، والملاحظات، والمشاريع مع حسابك في Supabase مع حفظ محلي سريع لمنع أي بطء.',
+    },
+    {
+      qEn: 'Are the Insights charts based on real activity?',
+      qAr: 'هل الرسوم البيانية في الإحصائيات حقيقية من بياناتي؟',
+      aEn: 'Completely. Insights uses interactive charts and consistency heatmaps computed directly from your completed tasks, habits, focus sessions, and logged records over your selected timeframe.',
+      aAr: 'بالكامل. تعتمد صفحة الإحصائيات على رسوم بيانية وخريطة التزام محسوبة مباشرة من مهامك وعاداتك وجلسات التركيز المسجلة خلال الفترة التي تختارها.',
+    },
+    {
+      qEn: 'Can I switch between Arabic and English anytime?',
+      qAr: 'هل يمكنني التبديل بين العربية والإنجليزية في أي وقت؟',
+      aEn: 'Yes. The entire workspace supports full Arabic RTL and English LTR layouts seamlessly, including typography, navigation, calendar labels, and dialogs.',
+      aAr: 'نعم، يدعم التطبيق بالكامل الاتجاه من اليمين لليسار للعربية ومن اليسار لليمين للإنجليزية في جميع الصفحات والتقويم والقوائم.',
+    },
+  ];
 
-  // 3. Pomodoro simulation interval
-  useEffect(() => {
-    let interval: any;
-    if (isPomoRunning && pomoSecs > 0) {
-      interval = setInterval(() => {
-        setPomoSecs(s => {
-          if (s <= 1) {
-            setIsPomoRunning(false);
-            setPomoFinished(true);
-            playLandingSound('success');
-            triggerXpGain(50, 'FOCUS COMPLETED 🎯');
-            return 15;
-          }
-          playLandingSound('tick');
-          return s - 1;
-        });
-      }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isPomoRunning, pomoSecs]);
-
-  // 4. AI Coach simulated replies
-  const handleAiSampleClick = (promptIndex: number) => {
-    if (isAiTyping) return;
-    
-    let userText = '';
-    let coachReply = '';
-
-    if (promptIndex === 1) {
-      userText = isAr ? 'عندي تسويف رهيب ومش قادر أبدأ مذاكرة 🥱' : 'I am procrastinating and cannot start studying...';
-      coachReply = aiCoachVibe === 'egyptian' 
-        ? 'بص بقا يا بطل، سيبك من الدلع والندم اللي فات ده! دلوقتي حالا هتشغل بومودورو للتركيز لمدة ١٠ دقايق بس جرب تضغط وتبدأ، وصدقني هتدخل الزون فوراً! أنا معاك وهراقب تقدمك! ⏳🔥'
-        : 'Understandable. Let us break your goals down. Initiate a 10-minute micro-timer now to build dynamic momentum. High-achievers master the first 5 minutes.';
-    } else if (promptIndex === 2) {
-      userText = isAr ? 'أنا حاسس بضغط كبير وأفكاري عشوائية 🤯' : 'I feel deeply stressed and chaotic right now.';
-      coachReply = aiCoachVibe === 'egyptian'
-        ? 'على الهادي يا كوتش! نفسك طويل كدة واهدى. رتبتلك أهم تلات حاجات لازم تخلصهم وتغلق الباقي. افتح صفحة التخطيط الشهري هتلاقي خارطة طريق جهزتهالك مخصوص، يلا بينا؟ 💪🌟'
-        : 'Priority dilution is normal. I have created a structured monthly action blueprint under your roadmap. Start by writing down exactly one focus task.';
-    } else {
-      userText = isAr ? 'عايز خطة سريعة للتطوير المهني 📈' : 'Give me a fast career blueprint!';
-      coachReply = aiCoachVibe === 'egyptian' 
-        ? 'يا هلا بالمهندس! جهّزتلك مسار مخصص لمهارات الذكاء الاصطناعي والتواصل. هنبني عادات يومية حاسمة للكودينج والقراءة، ونعمل مراجعات دورية كل أسبوع بالنقاط! قولي موافق نبدأ؟ 🎯🚀'
-        : 'Excellent. Focus on full-stack React refinement, leverage the daily Deep Work habit, and we will formulate your next milestone by Sunday.';
-    }
-
-    setChatMessages(prev => [...prev, { sender: 'user', text: userText }]);
-    setIsAiTyping(true);
-
-    setTimeout(() => {
-      setChatMessages(prev => [...prev, { sender: 'coach', text: coachReply }]);
-      setIsAiTyping(false);
-      playLandingSound('chime');
-      triggerXpGain(20, 'COACH BONUS 🧠');
-    }, 1500);
-  };
-
-  // 5. Personality Quiz Handlers
-  const handleQuizAnswer = (option: string) => {
-    const nextAnswers = [...quizAnswers, option];
-    setQuizAnswers(nextAnswers);
-    playLandingSound('tick');
-    if (quizStep < 3) {
-      setQuizStep(prev => prev + 1);
-    } else {
-      setQuizFinished(true);
-      playLandingSound('success');
-    }
-  };
-
-  const resetQuiz = () => {
-    setQuizStep(1);
-    setQuizAnswers([]);
-    setQuizFinished(false);
-  };
-
-  const getQuizResult = () => {
-    const q1 = quizAnswers[0] || 'A';
-    const q2 = quizAnswers[1] || 'A';
-    
-    if (q1 === 'A' && q2 === 'A') {
-      return {
-        title: isAr ? "الحالم العشوائي الكسول 🌌" : "The Chaotic Dreamer 🌌",
-        desc: isAr 
-          ? "أنت ذكي ولديك طموح مذهل، لكن الكسل والتصفح اللانهائي يسرقان وقتك الثمين! تحتاج بشدة للكوتش المصري ليوقظك بأسلوبه الصارم المحفز." 
-          : "You possess high ambitions and massive potential, but lazy scrolling and dynamic delays steal your focus. You need the intense Egyptian coach style to keep you fully accountable!",
-        advice: isAr ? "توصيتنا: ابدأ فورا بإنشاء عادة 'Deep Work' وفعّل أصوات التنبيهات!" : "Recommendation: Set up a dedicated 'Deep Work' daily checklist and enable audio reminders.",
-        xpBoost: 150
-      };
-    } else if (q1 === 'B' || q2 === 'B') {
-      return {
-        title: isAr ? "المُثالي المُجهد دائماً 📈" : "The Burned-out Perfectionist 📈",
-        desc: isAr 
-          ? "أنت مبدع ومنظم لكنك ترهق نفسك بالمهام الكثيرة ثم تُصاب بالإحباط. مؤقت بومودورو مع أصوات الحائط الهادئة سيساعدك على الإنجاز بسلاسة وسلام."
-          : "You manage tasks perfectly but drown in heavy workloads, resulting in exhaustion. The Life OS Pomodoro widget with ticking cues is your perfect remedy.",
-        advice: isAr ? "توصيتنا: قسّم مهامك الكبيرة لأولويات أصغر واستخدم مؤقت الـ 10 دقائق." : "Recommendation: Fragment your massive plans and run atomic 10-minute focus loops.",
-        xpBoost: 200
-      };
-    } else {
-      return {
-        title: isAr ? "بطل اللحظات الأخيرة المشتعل 🔥" : "The Fire Survival Specialist 🔥",
-        desc: isAr 
-          ? "تنجز أفضل أعمالك تحت ضغط اللحظات الأخيرة وفي حالة رعب اقتراب المواعيد! ستحب بالتأكيد التذكيرات الزمنية المتناسقة مع توقيتك المحلي وتنبيهات الكوتش."
-          : "You survive on chaotic close calls and eleventh-hour stress peaks. Life OS timezone-aligned alerts and the tactical rescheduled workspace are your lifelines.",
-        advice: isAr ? "توصيتنا: اعتمد على الجدولة التلقائية لغداً مع إلغاء المهام الزائدة." : "Recommendation: Automate to-do rescheduling options smoothly and clear backlog clutter.",
-        xpBoost: 180
-      };
-    }
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: { 
-      opacity: 1, 
-      transition: { delayChildren: 0.1, staggerChildren: 0.15 }
-    }
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: { 
-      opacity: 1, 
-      y: 0, 
-      transition: { type: 'spring', stiffness: 220, damping: 20 } 
-    }
+  const handleSelectMood = (preset: MoodPreset) => {
+    setMoodPreset(preset);
   };
 
   return (
-    <div className="min-h-screen bg-bg-primary text-text-primary overflow-x-hidden relative font-sans selection:bg-accent/30" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Decorative Interactive Background Particle/Grid */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#8080800a_1px,transparent_1px),linear-gradient(to_bottom,#8080800a_1px,transparent_1px)] bg-[size:24px_24px] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none" />
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      className="min-h-screen bg-bg-primary text-text-primary transition-colors duration-300 selection:bg-accent/20"
+    >
+      {/* Clean 3-zone sticky header */}
+      <header className="sticky top-0 z-40 bg-bg-primary/85 backdrop-blur-md border-b border-border/60">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-6">
+          {/* Brand */}
+          <Link href="/home" className="flex items-center gap-2.5 shrink-0 group">
+            <span className="w-8 h-8 rounded-xl bg-accent text-white flex items-center justify-center shadow-sm transition-transform group-hover:scale-105">
+              <Flower2 className="w-4 h-4" />
+            </span>
+            <span className="font-display font-bold text-base tracking-tight whitespace-nowrap text-text-primary">
+              AI Coach Pro
+            </span>
+          </Link>
 
-      {/* Dynamic Aesthetic Blur Orbs */}
-      <div className={`absolute top-[-5%] ${isAr ? 'right-[-5%]' : 'left-[-5%]'} w-[45%] h-[40%] bg-accent/20 blur-[130px] rounded-full pointer-events-none animate-pulse`} />
-      <div className={`absolute top-[60%] ${isAr ? 'left-[-10%]' : 'right-[-10%]'} w-[40%] h-[35%] bg-indigo-500/12 blur-[140px] rounded-full pointer-events-none`} />
+          {/* Center nav links */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-text-secondary">
+            <a href="#moods" className="hover:text-text-primary transition-colors whitespace-nowrap shrink-0">
+              {isAr ? 'الثيمات' : 'Moods'}
+            </a>
+            <a href="#features" className="hover:text-text-primary transition-colors whitespace-nowrap shrink-0">
+              {isAr ? 'المميزات' : 'Features'}
+            </a>
+            <a href="#preview" className="hover:text-text-primary transition-colors whitespace-nowrap shrink-0">
+              {isAr ? 'نظرة داخلية' : 'Preview'}
+            </a>
+            <a href="#faq" className="hover:text-text-primary transition-colors whitespace-nowrap shrink-0">
+              {isAr ? 'الأسئلة' : 'FAQ'}
+            </a>
+          </nav>
 
-      {/* Modern Fixed Top Navbar */}
-      <nav className="fixed top-0 left-0 right-0 z-50 transition-all duration-300">
-        <div className="max-w-6xl mx-auto px-4 mt-4">
-          <div className="glass-card px-4 md:px-6 py-3 flex items-center justify-between border border-border/40 rounded-full shadow-lg backdrop-blur-xl">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-accent to-indigo-500 flex items-center justify-center text-white font-black shadow-md shadow-accent/25">
-                L
-              </div>
-              <span className="font-display font-extrabold text-lg md:text-xl tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-text-primary to-text-primary/70">
-                Life OS
-              </span>
-            </div>
-            
-            <div className="flex items-center gap-2 md:gap-4">
-              {/* Language Switcher */}
-              <button 
-                onClick={toggleLanguage}
-                className="px-3 py-1.5 hover:bg-bg-secondary/80 rounded-full text-text-secondary hover:text-text-primary transition-all flex items-center gap-1.5 cursor-pointer text-xs font-bold border border-border/15"
-              >
-                <Globe size={14} className="text-accent animate-spin-slow" />
-                <span>{isAr ? "English" : "عربي"}</span>
-              </button>
-
-              {hasSession ? (
-                <Link href="/dashboard">
-                  <span className="text-xs font-bold text-accent hover:text-accent-glow hover:underline transition-colors cursor-pointer px-1">
-                    {t.backToDashboard}
-                  </span>
-                </Link>
-              ) : (
-                <Link href="/auth">
-                  <span className="text-xs font-bold text-text-secondary hover:text-text-primary transition-colors cursor-pointer px-1">
-                    {t.viewDemo}
-                  </span>
-                </Link>
-              )}
-
-              <button 
-                onClick={handleGetStarted}
-                className="bg-accent text-white px-4 md:px-5 py-2 rounded-full text-xs font-bold hover:bg-accent-glow hover:scale-[1.03] active:scale-95 transition-all duration-200 cursor-pointer shadow-md shadow-accent/15 flex items-center gap-1.5"
-              >
-                <span>{hasSession ? t.backToDashboard : t.getStarted}</span>
-                <ArrowRight size={13} className={isAr ? "rotate-180" : ""} />
-              </button>
-            </div>
+          {/* Actions */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLanguage(isAr ? 'en' : 'ar')}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title={isAr ? 'Switch to English' : 'التبديل للعربية'}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>{isAr ? 'EN' : 'عربي'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="px-4 py-2 rounded-xl bg-accent text-white text-sm font-semibold hover:opacity-90 transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
+            >
+              <span>{hasSession ? (isAr ? 'افتح لوحة التحكم' : 'Open App') : isAr ? 'ابدأ الآن' : 'Get Started'}</span>
+              <ArrowIcon className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
-      </nav>
+      </header>
 
-      <main className="pt-24 md:pt-32 pb-24 px-4 max-w-6xl mx-auto relative z-10">
-        
-        {/* Animated Hero section with live interactive sound showcase */}
-        <motion.section 
-          className="text-center max-w-4xl mx-auto mt-8 md:mt-16 mb-20 md:mb-28 space-y-6"
-          initial="hidden"
-          animate="visible"
-          variants={containerVariants}
-        >
-          <motion.div 
-            variants={itemVariants} 
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-accent/10 border border-accent/25 text-accent font-black text-xs tracking-wide shadow-inner cursor-pointer hover:bg-accent/15 transition-colors"
-            onClick={() => playLandingSound('chime')}
-          >
-            <Sparkles size={13} className="animate-pulse text-accent" />
-            <span>{isAr ? "اضغط هنا لسماع الرنين التفاعلي! 🔔" : "Click here to hear responsive audio! 🔔"}</span>
-          </motion.div>
-          
-          <motion.h1 
-            variants={itemVariants} 
-            className="text-4xl md:text-7xl font-display font-extrabold tracking-tight leading-[1.12]"
-          >
-            {t.title1} <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-accent via-indigo-400 to-indigo-500">
-              {t.title2}
-            </span>
-          </motion.h1>
-          
-          <motion.p 
-            variants={itemVariants} 
-            className="text-sm md:text-lg text-text-secondary max-w-2xl mx-auto leading-relaxed"
-          >
-            {t.subtitle}
-          </motion.p>
-          
-          <motion.div 
-            variants={itemVariants} 
-            className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4"
-          >
-            <button 
-              onClick={handleGetStarted}
-              className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-accent hover:bg-accent-glow text-white font-bold text-sm shadow-lg shadow-accent/25 hover:-translate-y-0.5 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>{hasSession ? t.backToDashboard : t.getStarted}</span>
-              <ArrowRight size={16} className={isAr ? "rotate-180" : ""} />
-            </button>
-            <a 
-              href="#sandbox"
-              className="w-full sm:w-auto px-8 py-3.5 rounded-2xl glass-card border border-border/40 hover:border-accent/40 text-text-primary text-sm font-bold active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Zap size={15} className="text-accent text-amber-400 animate-pulse" />
-              <span>{isAr ? "جرب لوحة التحكم التفاعلية" : "Try Interactive Board"}</span>
-            </a>
-          </motion.div>
-
-          {/* Quick Sound Showcase center */}
-          <motion.div 
-            variants={itemVariants}
-            className="pt-6 flex flex-wrap justify-center gap-2 max-w-md mx-auto"
-          >
-            <p className="w-full text-[10px] uppercase tracking-widest font-bold text-text-secondary/70 mb-1">
-              {isAr ? "استمع للمؤثرات الصوتية الفخمة المتكاملة للإنتاجية والـ Pomodoro" : "Test our retro dynamic acoustic notifications"}
+      <main>
+        {/* HERO SECTION */}
+        <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-14 sm:pt-20 pb-16 sm:pb-24">
+          <div className="max-w-3xl mx-auto text-center">
+            <h1 className="font-display font-bold tracking-tight text-text-primary leading-[1.12] [text-wrap:balance] text-[clamp(2.25rem,4.5vw,3.75rem)]">
+              {isAr
+                ? 'مساحة يومية هادئة تنظم حياتك، عاداتك، ومزاجك.'
+                : 'A calm daily workspace for your habits, plans, and peace of mind.'}
+            </h1>
+            <p className="mt-5 text-base sm:text-lg text-text-secondary leading-relaxed max-w-2xl mx-auto">
+              {isAr
+                ? 'اجمع مهامك، عاداتك، شرب المياه، النوم، مكتبة كتبك، تقويمك، وإحصائياتك الحقيقية في مساحة تتغيّر روحها وتصميمها بالكامل مع ٣ مودات مختلفة — لكل مود وضع فاتح وداكن مستقل.'
+                : 'Bring together tasks, habits, hydration, sleep, reading, calendar events, and real-data insights across three genuinely distinct site vibes — each with its own Light and Dark mode.'}
             </p>
-            <button 
-              onClick={() => playLandingSound('chime')}
-              className="px-3.5 py-1.5 rounded-xl bg-bg-secondary text-xs text-text-primary border border-border/30 hover:border-accent/40 hover:bg-bg-card transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Volume2 size={13} className="text-accent" />
-              <span>{isAr ? "🔔 رنين الإنجاز (Chime)" : "🔔 Achievement (Chime)"}</span>
-            </button>
-            <button 
-              onClick={() => playLandingSound('tick')}
-              className="px-3.5 py-1.5 rounded-xl bg-bg-secondary text-xs text-text-primary border border-border/30 hover:border-accent/40 hover:bg-bg-card transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Volume2 size={13} className="text-orange-400" />
-              <span>{isAr ? "⏰ تكتكة التركيز (Ticks)" : "⏰ Focus Ticks"}</span>
-            </button>
-            <button 
-              onClick={() => playLandingSound('success')}
-              className="px-3.5 py-1.5 rounded-xl bg-bg-secondary text-xs text-text-primary border border-border/30 hover:border-accent/40 hover:bg-bg-card transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Volume2 size={13} className="text-emerald-400" />
-              <span>{isAr ? "🏆 مستوى أعلى (Level Up)" : "🏆 Level Up"}</span>
-            </button>
-          </motion.div>
-        </motion.section>
 
-        {/* COMPREHENSIVE INTERACTIVE SCROLL TRANSFORMATION: CHAOS TO FOCUS AND ORDER */}
-        <ScrollTransformation language={language} playLandingSound={playLandingSound} />
-
-        {/* SECTION 1: EXCITING INTERACTIVE SYSTEM SANDBOX / SIMULATOR */}
-        <section id="sandbox" className="mb-24 md:mb-32 relative scroll-mt-24">
-          <div className="absolute inset-0 bg-accent/5 rounded-[2.5rem] blur-3xl pointer-events-none" />
-          
-          <div className="text-center mb-10 space-y-2 relative z-10">
-            <span className="text-[10px] font-black uppercase text-accent tracking-widest bg-accent/10 px-3 py-1 rounded-full border border-accent/20">
-              {isAr ? "محاكي لوحة التحكم التفاعلي" : "LIVE SYSTEM PLAYGROUND"}
-            </span>
-            <h2 className="text-2xl md:text-4xl font-display font-bold tracking-tight">
-              {isAr ? "جرّب نظام Life OS كالعضو الحقيقي" : "Play with Life OS Live Dashboard"}
-            </h2>
-            <p className="text-xs md:text-sm text-text-secondary max-w-lg mx-auto leading-relaxed">
-              {isAr ? "قم بالنقر على الأزرار بالأسفل، تفقد الإشعارات الصوتية، واكتشف مدى روعة وانسجام الأدوات الذكية والمتابعة!" : "Interact with the demo widget below to complete tasks, earn XP, run micro-intervals, and chat with your Coach!"}
-            </p>
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={handlePrimaryAction}
+                className="px-6 py-3 rounded-xl bg-accent text-white text-sm sm:text-base font-semibold hover:opacity-90 transition-all shadow-sm cursor-pointer flex items-center gap-2"
+              >
+                <span>{hasSession ? (isAr ? 'الذهاب إلى مساحتي' : 'Go to Workspace') : isAr ? 'ابدأ استخدامك مجانًا' : 'Start Free Workspace'}</span>
+                <ArrowIcon className="w-4 h-4" />
+              </button>
+              <a
+                href="#moods"
+                className="px-4 py-3 text-sm font-semibold text-text-secondary hover:text-text-primary transition-colors flex items-center gap-1.5"
+              >
+                <span>{isAr ? 'اكتشف الـ ٣ مودات' : 'Compare all 3 vibes'}</span>
+                <ArrowDown className="w-4 h-4" />
+              </a>
+            </div>
           </div>
 
-          <div className="glass-card rounded-[2rem] border border-border/60 bg-bg-card/75 shadow-2xl relative overflow-hidden z-10">
-            
-            {/* Simulator Header / Status Bar */}
-            <div className="border-b border-border/30 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4 bg-bg-secondary/40 backdrop-blur-md">
-              <div className="flex items-center gap-3">
-                <div className="w-3.5 h-3.5 rounded-full bg-emerald-500 animate-pulse" />
-                <div>
-                  <span className="text-xs font-black tracking-wider uppercase text-text-secondary">{isAr ? "الوضع التجريبي الحسابي" : "LIFE OS DEMO WORKSPACE"}</span>
-                  <div className="text-[11px] font-mono text-text-secondary/70 flex items-center gap-1.5">
-                    <span>{isAr ? "متطابق مع توقيتك المحلي" : "Timezone aligned to browser"}</span>
-                    <span>•</span>
-                    <span className="text-accent inline-block font-bold">100% Client Sync</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Live XP Counter Tracker Bar */}
-              <div className="flex items-center gap-3 bg-bg-primary/95 border border-border/30 rounded-xl px-4 py-2 relative overflow-hidden min-w-[150px]">
-                <Award className="text-accent w-4 h-4 animate-bounce" />
-                <div className="flex-1">
-                  <div className="flex justify-between items-center text-[10px] font-bold text-text-secondary">
-                    <span>XP Points</span>
-                    <span className="text-accent">{xpPoints} XP</span>
-                  </div>
-                  <div className="w-full bg-bg-secondary h-1.5 rounded-full overflow-hidden mt-1">
-                    <motion.div 
-                      className="bg-accent h-full" 
-                      initial={{ width: '40%' }}
-                      animate={{ width: `${Math.min(100, (xpPoints / 300) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Floating XP Animates */}
-                <AnimatePresence>
-                  {floatingXps.map(item => (
-                    <motion.span 
-                      key={item.id}
-                      initial={{ opacity: 0, y: 15, scale: 0.8 }}
-                      animate={{ opacity: 1, y: -25, scale: 1.1 }}
-                      exit={{ opacity: 0, y: -45 }}
-                      className="absolute left-4 top-2 text-[10px] font-black text-amber-400 bg-black/80 px-1.5 py-0.5 rounded border border-amber-400/30"
-                    >
-                      {item.text}
-                    </motion.span>
-                  ))}
-                </AnimatePresence>
-              </div>
-            </div>
-
-            {/* Main Tabs Selection */}
-            <div className="flex border-b border-border/30 bg-bg-secondary/10 overflow-x-auto">
-              <button 
-                onClick={() => { setActiveTab('tasks'); playLandingSound('tick'); }}
-                className={`flex-1 py-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center justify-center gap-2 cursor-pointer ${activeTab === 'tasks' ? 'border-accent text-accent bg-accent/5' : 'border-transparent text-text-secondary'}`}
-              >
-                <ListTodo size={14} />
-                <span>{isAr ? "قائمة المهام الذكية" : "List Dashboard"}</span>
-              </button>
-              <button 
-                onClick={() => { setActiveTab('habits'); playLandingSound('tick'); }}
-                className={`flex-1 py-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center justify-center gap-2 cursor-pointer ${activeTab === 'habits' ? 'border-accent text-accent bg-accent/5' : 'border-transparent text-text-secondary'}`}
-              >
-                <Target size={14} />
-                <span>{isAr ? "متتبع العادات" : "Habits Streak"}</span>
-              </button>
-              <button 
-                onClick={() => { setActiveTab('pomo'); playLandingSound('tick'); }}
-                className={`flex-1 py-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center justify-center gap-2 cursor-pointer ${activeTab === 'pomo' ? 'border-accent text-accent bg-accent/5' : 'border-transparent text-text-secondary'}`}
-              >
-                <Hourglass size={14} className="animate-spin-slow" />
-                <span>{isAr ? "بومودورو والتركيز" : "Turbo Focus Timer"}</span>
-              </button>
-              <button 
-                onClick={() => { setActiveTab('ai'); playLandingSound('tick'); }}
-                className={`flex-1 py-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center justify-center gap-2 cursor-pointer ${activeTab === 'ai' ? 'border-accent text-accent bg-accent/5' : 'border-transparent text-text-secondary'}`}
-              >
-                <Brain size={14} />
-                <span>{isAr ? "دردشة الكوتش" : "AI Peer Chat"}</span>
-              </button>
-            </div>
-
-            {/* Inner Interactive Components Workspace */}
-            <div className="p-5 md:p-8 min-h-[300px] flex flex-col justify-center">
-              <AnimatePresence mode="wait">
-                
-                {/* Tab 1: Smart Tasks Simulation */}
-                {activeTab === 'tasks' && (
-                  <motion.div 
-                    key="tasks-play"
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -15 }}
-                    className="space-y-4 max-w-xl mx-auto w-full"
+          {/* LIVE INTERACTIVE MOOD BAR */}
+          <div className="mt-12 sm:mt-14 max-w-4xl mx-auto">
+            <div className="flex flex-wrap items-center justify-center gap-2 p-2 rounded-2xl bg-bg-card border border-border shadow-sm">
+              {MOOD_PRESETS_META.map((preset) => {
+                const selected = moodPreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectMood(preset.id)}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                      selected
+                        ? 'bg-bg-secondary text-text-primary ring-1 ring-accent/50 shadow-sm'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-secondary/60'
+                    }`}
+                    title={isAr ? preset.descAr : preset.descEn}
                   >
-                    <div className="flex items-center justify-between border-b border-border/20 pb-2">
-                      <p className="text-xs uppercase font-bold text-text-secondary">{isAr ? "لوحة اليوم - انقر على الدائرة لإنهاء المهمة" : "Today Checklist - Click tasks to complete"}</p>
-                      <span className="text-[10px] font-mono text-accent">+15 XP Each</span>
-                    </div>
+                    <span className="w-4 h-4 rounded-full overflow-hidden flex border border-border/60 shrink-0">
+                      <span className="w-1/2 h-full" style={{ backgroundColor: preset.lightAccent }} />
+                      <span className="w-1/2 h-full" style={{ backgroundColor: preset.darkBg }} />
+                    </span>
+                    <span>{isAr ? preset.nameAr : preset.label}</span>
+                  </button>
+                );
+              })}
 
-                    <div className="space-y-2.5">
-                      {playTasks.map(task => (
-                        <div 
-                          key={task.id}
-                          onClick={() => togglePlayTask(task.id)}
-                          className={`group p-4 rounded-xl border transition-all flex items-center justify-between cursor-pointer ${task.completed ? 'bg-accent/5 border-accent/40 opacity-70 scale-98' : 'bg-bg-secondary/40 border-border/20 hover:border-accent/30'}`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${task.completed ? 'bg-accent border-accent text-white' : 'border-border group-hover:border-accent'}`}>
-                              {task.completed && <Check size={12} className="stroke-[3]" />}
-                            </div>
-                            <span className={`text-xs md:text-sm font-bold ${task.completed ? 'line-through text-text-secondary' : 'text-text-primary'}`}>{task.text}</span>
-                          </div>
-                          {!task.completed && (
-                            <span className="text-[11px] font-mono text-text-secondary opacity-0 group-hover:opacity-100 transition-opacity">
-                              Click to claim 💎
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
+              <div className="h-5 w-px bg-border mx-1 hidden sm:block" />
 
-                    <div className="bg-bg-secondary/20 p-2.5 rounded-xl border border-dashed border-border text-center text-[11px] text-text-secondary flex items-center justify-center gap-1.5">
-                      <Sparkles size={13} className="text-accent animate-pulse" />
-                      <span>{isAr ? "عند تسجيل الدخول الفعلي ستنتقل هذه الإنجازات إلى ملفك!" : "Ready to organize your real workload and synchronize progress?"}</span>
-                    </div>
-                  </motion.div>
+              <button
+                type="button"
+                onClick={toggleMode}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-bg-secondary text-text-primary hover:opacity-90 transition-all cursor-pointer whitespace-nowrap"
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-text-secondary" />}
+                <span>{isDark ? (isAr ? 'داكن' : 'Dark') : isAr ? 'فاتح' : 'Light'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* LIVE EDITORIAL WORKSPACE CANVAS */}
+          <motion.div
+            layout
+            className="mt-6 rounded-3xl border border-border bg-bg-card overflow-hidden shadow-[var(--mood-shadow)]"
+          >
+            {/* Atmospheric theme-adaptive horizon strip */}
+            <div className="relative h-36 sm:h-44 overflow-hidden border-b border-border/70">
+              <svg
+                viewBox="0 0 1200 220"
+                preserveAspectRatio="xMidYMid slice"
+                className="w-full h-full block"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="heroSky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={activeBg} />
+                    <stop offset="100%" stopColor={activeCard} />
+                  </linearGradient>
+                  <linearGradient id="heroHillA" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={activeAccent} stopOpacity={isDark ? '0.32' : '0.22'} />
+                    <stop offset="100%" stopColor={activeAccent} stopOpacity={isDark ? '0.12' : '0.06'} />
+                  </linearGradient>
+                  <linearGradient id="heroHillB" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={activeAccent} stopOpacity={isDark ? '0.52' : '0.36'} />
+                    <stop offset="100%" stopColor={activeAccent} stopOpacity={isDark ? '0.2' : '0.12'} />
+                  </linearGradient>
+                </defs>
+                <rect width="1200" height="220" fill="url(#heroSky)" />
+                {/* Sun / Moon */}
+                <circle
+                  cx={isAr ? 210 : 980}
+                  cy="68"
+                  r={isDark ? '24' : '28'}
+                  fill={activeAccent}
+                  fillOpacity={isDark ? '0.28' : '0.18'}
+                />
+                {isDark && (
+                  <circle cx={isAr ? 220 : 990} cy="62" r="21" fill={activeBg} />
                 )}
+                {/* Layered horizon hills */}
+                <path
+                  d="M0,152 Q210,108 420,148 T840,136 T1200,154 L1200,220 L0,220 Z"
+                  fill="url(#heroHillA)"
+                />
+                <path
+                  d="M0,176 Q260,136 560,172 T1200,162 L1200,220 L0,220 Z"
+                  fill="url(#heroHillB)"
+                />
+              </svg>
 
-                {/* Tab 2: Habit Streaks Fire Simulation */}
-                {activeTab === 'habits' && (
-                  <motion.div 
-                    key="habits-play"
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -15 }}
-                    className="space-y-4 max-w-xl mx-auto w-full"
-                  >
-                    <div className="flex items-center justify-between border-b border-border/20 pb-2">
-                      <p className="text-xs uppercase font-bold text-text-secondary">{isAr ? "العادات النشطة - اضغط لتوليد شعلة الالتزام 🔥" : "Daily Habits - Tap streak fire button"}</p>
-                      <span className="text-[10px] font-mono text-orange-400">+25 XP Each</span>
-                    </div>
+              {/* Greeting inside banner */}
+              <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-8">
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-widest text-text-secondary">
+                      {isAr ? `${currentMeta.nameAr} · ${isDark ? 'الوضع الداكن' : 'الوضع الفاتح'}` : `${currentMeta.label} — ${currentMeta.nameEn} · ${isDark ? 'Dark' : 'Light'}`}
+                    </p>
+                    <h2 className="mt-1 font-display font-bold text-2xl sm:text-3xl text-text-primary tracking-tight">
+                      {isAr ? 'صباح الهدوء والتركيز' : 'Good morning, ready when you are'}
+                    </h2>
+                  </div>
+                  <div className="hidden sm:flex items-center gap-3 text-xs font-semibold tabular-nums text-text-primary bg-bg-card/85 backdrop-blur-sm border border-border rounded-xl px-3.5 py-2">
+                    <AccentStarIcon size={15} className="text-accent" />
+                    <span>
+                      {isAr ? `${doneHabitCount} من ${demoHabits.length} مكتملة` : `${doneHabitCount} of ${demoHabits.length} in bloom`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
 
-                    <div className="space-y-3">
-                      {playHabits.map(habit => (
-                        <div 
-                          key={habit.id}
-                          className="bg-bg-secondary/30 p-4 rounded-xl border border-border/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-orange-400/30 transition-all"
-                        >
-                          <div>
-                            <h4 className="font-bold text-xs md:text-sm text-text-primary">{habit.title}</h4>
-                            <p className="text-[11px] text-text-secondary mt-0.5">{isAr ? "عادة يومية مع تذكير مخصص" : "Recurring daily goal tracking with customized sound reminders"}</p>
-                          </div>
+            {/* Interactive preview grid inside canvas */}
+            <div className="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Habits demo card */}
+              <div className="lg:col-span-5 rounded-2xl bg-bg-secondary/50 border border-border/70 p-4 sm:p-5 flex flex-col justify-between">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 className="font-display font-bold text-base text-text-primary">
+                      {isAr ? 'عادات اليوم' : 'Today’s habits'}
+                    </h3>
+                    <p className="text-xs text-text-secondary">
+                      {isAr ? 'اضغط لتجربة التحديد' : 'Click any habit to try it'}
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold tabular-nums text-accent">
+                    {Math.round((doneHabitCount / demoHabits.length) * 100)}%
+                  </span>
+                </div>
 
-                          <div className="flex items-center gap-3">
-                            <div className="bg-background/80 border border-border/30 rounded-lg px-2.5 py-1 flex items-center gap-1">
-                              <span className="text-[11px] text-text-secondary">Streak:</span>
-                              <span className="text-xs font-black text-orange-500 flex items-center gap-0.5">
-                                <Flame size={12} className="animate-pulse fill-orange-500 text-orange-500" />
-                                {habit.streak}
-                              </span>
-                            </div>
-
-                            <button 
-                              onClick={() => togglePlayHabit(habit.id)}
-                              disabled={habit.completed}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${habit.completed ? 'bg-orange-600/15 text-orange-500 border border-orange-500/30 cursor-not-allowed' : 'bg-orange-500 hover:bg-orange-600 text-white cursor-pointer shadow-md'}`}
-                            >
-                              {habit.completed ? (isAr ? "تفجير 🔥" : "Fired 🔥") : (isAr ? "تسجيل وبناء" : "Fire streak")}
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <button 
-                      onClick={() => {
-                        setPlayHabits(playHabits.map(h => ({ ...h, completed: false })));
-                        playLandingSound('tick');
-                      }}
-                      className="text-[10px] underline font-mono text-text-secondary block mx-auto hover:text-text-primary cursor-pointer"
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {demoHabits.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => toggleDemoHabit(h.id)}
+                      className={`text-start p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                        h.done
+                          ? 'bg-bg-card border-accent/40 shadow-sm'
+                          : 'bg-bg-card/60 border-border hover:border-accent/30'
+                      }`}
                     >
-                      Reset habit status list
+                      <span
+                        className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          h.done ? 'bg-accent text-white' : 'border border-border bg-bg-primary'
+                        }`}
+                      >
+                        {h.done && <Check className="w-3 h-3" />}
+                      </span>
+                      <div className="min-w-0">
+                        <p className={`text-xs font-semibold truncate ${h.done ? 'text-text-primary' : 'text-text-primary/90'}`}>
+                          {isAr ? h.labelAr : h.labelEn}
+                        </p>
+                        <p className="text-[11px] text-text-secondary mt-0.5">
+                          {isAr ? h.detailAr : h.detailEn}
+                        </p>
+                      </div>
                     </button>
-                  </motion.div>
-                )}
+                  ))}
+                </div>
+              </div>
 
-                {/* Tab 3: Turbo Pomodoro focused interval */}
-                {activeTab === 'pomo' && (
-                  <motion.div 
-                    key="pomo-play"
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -15 }}
-                    className="text-center max-w-sm mx-auto w-full space-y-5"
+              {/* Water glass interactive demo */}
+              <div className="lg:col-span-3 rounded-2xl bg-bg-secondary/50 border border-border/70 p-4 sm:p-5 flex flex-col items-center justify-between">
+                <div className="w-full flex items-center justify-between">
+                  <h3 className="font-display font-bold text-base text-text-primary">
+                    {isAr ? 'شرب المياه' : 'Hydration'}
+                  </h3>
+                  <span className="text-xs font-bold tabular-nums text-accent">
+                    {demoWater}/8
+                  </span>
+                </div>
+
+                {/* Minimal glass SVG */}
+                <div className="my-3 relative w-20 h-24">
+                  <svg viewBox="0 0 80 96" className="w-full h-full">
+                    <defs>
+                      <clipPath id="demoGlassClip">
+                        <path d="M12 10 L68 10 L61 86 Q60 90 56 90 L24 90 Q20 90 19 86 Z" />
+                      </clipPath>
+                    </defs>
+                    <path
+                      d="M12 10 L68 10 L61 86 Q60 90 56 90 L24 90 Q20 90 19 86 Z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeOpacity="0.22"
+                      strokeWidth="2.5"
+                    />
+                    <rect
+                      x="0"
+                      y={90 - (demoWater / 8) * 76}
+                      width="80"
+                      height={(demoWater / 8) * 76 + 6}
+                      fill={activeAccent}
+                      fillOpacity={isDark ? '0.68' : '0.48'}
+                      clipPath="url(#demoGlassClip)"
+                      className="transition-all duration-300"
+                    />
+                  </svg>
+                </div>
+
+                <div className="w-full flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDemoWater((w) => Math.max(0, w - 1))}
+                    className="w-9 h-9 rounded-xl bg-bg-card border border-border flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer"
+                    aria-label={isAr ? 'إنقاص كوب' : 'Remove glass'}
                   >
-                    <div>
-                      <p className="text-xs uppercase font-bold text-text-secondary">{isAr ? "مؤقت بومودورو المصغر التفاعلي" : "Micro Pomodoro Turbo Box"}</p>
-                      <p className="text-[11px] text-text-secondary mt-0.5">{isAr ? "شغل المؤقت واسمع تكتكات الساعة المصنوعة خصيصاً!" : "Run 15s timer: hear synthetic clock ticks & alarms"}</p>
-                    </div>
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDemoWater((w) => Math.min(8, w + 1))}
+                    className="flex-1 h-9 rounded-xl bg-accent text-white text-xs font-semibold flex items-center justify-center gap-1 hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'كوب ماء' : 'Pour glass'}</span>
+                  </button>
+                </div>
+              </div>
 
-                    <div className="relative w-32 h-32 mx-auto flex items-center justify-center">
-                      {/* Interactive dynamic visual circle */}
-                      <svg className="w-full h-full transform -rotate-90 absolute">
-                        <circle cx="64" cy="64" r="56" stroke="rgba(255, 255, 255, 0.05)" strokeWidth="6" fill="transparent" />
-                        <motion.circle 
-                          cx="64" cy="64" r="56" 
-                          stroke="#ff4a4a" strokeWidth="6" fill="transparent" 
-                          strokeDasharray={351.8}
-                          strokeDashoffset={351.8 - (351.8 * (pomoSecs / 15))}
-                          transition={{ ease: 'linear', duration: isPomoRunning ? 1 : 0.3 }}
-                        />
-                      </svg>
-                      
-                      <div className="text-center relative z-10 space-y-1">
-                        <span className="text-2xl font-mono font-black text-rose-500 tracking-tight">
-                          00:{String(pomoSecs).padStart(2, '0')}
-                        </span>
-                        <div className="text-[9px] uppercase tracking-wider text-text-secondary/70">
-                          {isPomoRunning ? (isAr ? "تركيز عميق" : "FOCUSING") : (isAr ? "تفقد" : "STOPPED")}
+              {/* Mood + mini bookshelf column */}
+              <div className="lg:col-span-4 flex flex-col gap-5">
+                {/* Mood check-in */}
+                <div className="rounded-2xl bg-bg-secondary/50 border border-border/70 p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="font-display font-bold text-base text-text-primary">
+                      {isAr ? 'كيف تشعر اليوم؟' : 'How do you feel?'}
+                    </h3>
+                    <span className="text-xs font-medium text-text-secondary">
+                      {isAr ? DEMO_MOODS[demoMood - 1].labelAr : DEMO_MOODS[demoMood - 1].labelEn}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {DEMO_MOODS.map((m) => {
+                      const Icon = m.icon;
+                      const active = demoMood === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setDemoMood(m.id)}
+                          className={`py-2.5 rounded-xl flex flex-col items-center gap-1 transition-all cursor-pointer border ${
+                            active
+                              ? 'bg-accent text-white border-accent shadow-sm'
+                              : 'bg-bg-card border-border text-text-secondary hover:text-text-primary'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                          <span className="text-[10px] font-semibold">{isAr ? m.labelAr : m.labelEn}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Mini library progress */}
+                <div className="rounded-2xl bg-bg-secondary/50 border border-border/70 p-4 sm:p-5 flex-1">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="font-display font-bold text-base text-text-primary">
+                      {isAr ? 'المكتبة' : 'Reading shelf'}
+                    </h3>
+                    <BookOpen className="w-4 h-4 text-accent" />
+                  </div>
+                  <div className="space-y-2.5">
+                    {DEMO_BOOKS.map((book) => (
+                      <div key={book.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-semibold text-text-primary truncate">
+                            {isAr ? book.titleAr : book.titleEn}
+                          </span>
+                          <span className="text-text-secondary tabular-nums shrink-0">{book.pages}</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-bg-card overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${book.pct}%`, backgroundColor: book.tone }}
+                          />
                         </div>
                       </div>
-                    </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </section>
 
-                    <div className="flex justify-center gap-2">
-                      <button 
-                        onClick={() => {
-                          setIsPomoRunning(!isPomoRunning);
-                          playLandingSound('chime');
-                        }}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer ${isPomoRunning ? 'bg-rose-500/20 text-rose-500 border border-rose-500/40 hover:bg-rose-500/35' : 'bg-rose-500 hover:bg-rose-600 text-white'}`}
-                      >
-                        {isPomoRunning ? (isAr ? "إيقاف مؤقت" : "Pause Timer") : (isAr ? "ابدأ مؤخرة التركيز" : "Start Turbo focus")}
-                      </button>
+        {/* MOOD THEMES GALLERY */}
+        <section id="moods" className="py-16 sm:py-24 border-t border-border/60 bg-bg-secondary/25">
+          <div className="max-w-6xl mx-auto px-5 sm:px-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+              <div className="max-w-xl">
+                <p className="text-xs font-bold uppercase tracking-widest text-accent">
+                  {isAr ? '٣ مودات حقيقية × وضع فاتح وداكن' : 'Three Distinct Vibes · Light & Dark'}
+                </p>
+                <h2 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-text-primary tracking-tight [text-wrap:balance]">
+                  {isAr ? 'كل مود يغيّر روح وتخطيط الموقع كاملًا' : 'Each Mood changes the entire vibe — not just colors'}
+                </h2>
+                <p className="mt-3 text-sm sm:text-base text-text-secondary leading-relaxed">
+                  {isAr
+                    ? 'اختر ما بين التصميم العصري الزجاجي، أو الحديقة الدافئة المرسومة، أو المفكرة الوردية المنقطة بحلقات التقدم. الألوان الإضافية موجودة بشكل مستقل داخل الإعدادات.'
+                    : 'Choose between a sleek glass workspace, an illustrated botanical garden, or a dotted editorial journal with progress rings. Extra color palettes live cleanly inside Settings.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={toggleMode}
+                className="self-start md:self-auto px-4 py-2.5 rounded-xl bg-bg-card border border-border text-sm font-semibold text-text-primary hover:border-accent/50 transition-all flex items-center gap-2 cursor-pointer"
+              >
+                {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-text-secondary" />}
+                <span>{isDark ? (isAr ? 'جرّب الوضع الفاتح' : 'Preview Light Mode') : isAr ? 'جرّب الوضع الداكن' : 'Preview Dark Mode'}</span>
+              </button>
+            </div>
 
-                      <button 
-                        onClick={() => {
-                          setIsPomoRunning(false);
-                          setPomoSecs(15);
-                          setPomoFinished(false);
-                          playLandingSound('tick');
-                        }}
-                        className="p-2 border border-border rounded-xl hover:bg-bg-secondary cursor-pointer text-text-secondary"
-                        title="Reset"
-                      >
-                        <RotateCcw size={15} />
-                      </button>
-                    </div>
-
-                    <AnimatePresence>
-                      {pomoFinished && (
-                        <motion.div 
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-emerald-400 text-xs font-bold flex items-center justify-center gap-1.5"
-                        >
-                          <Star size={14} className="animate-spin text-amber-400" />
-                          <span>{isAr ? "أحسنت! جلسة رائعة (+50 نقطة!) 🎯🏆" : "Amazing focus loop! Claimed +50 XP!"}</span>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.div>
-                )}
-
-                {/* Tab 4: Interactive AI Coach simulator */}
-                {activeTab === 'ai' && (
-                  <motion.div 
-                    key="ai-play"
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -15 }}
-                    className="space-y-4 max-w-xl mx-auto w-full"
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {MOOD_PRESETS_META.map((preset) => {
+                const selected = moodPreset === preset.id;
+                const cardBg = isDark ? preset.darkBg : preset.lightBg;
+                const innerBg = isDark ? preset.darkCard : preset.lightCard;
+                const ac = isDark ? preset.darkAccent : preset.lightAccent;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectMood(preset.id)}
+                    className={`group text-start rounded-3xl border overflow-hidden transition-all cursor-pointer bg-bg-card flex flex-col ${
+                      selected
+                        ? 'border-accent shadow-md ring-1 ring-accent/30'
+                        : 'border-border hover:border-accent/50'
+                    }`}
                   >
-                    {/* Chat selection vibe toggle */}
-                    <div className="flex items-center justify-between border-b border-border/20 pb-2">
-                      <div className="flex items-center gap-2">
-                        <MessageSquare size={13} className="text-accent" />
-                        <span className="text-xs uppercase font-extrabold text-text-secondary">
-                          {isAr ? "تحويل كاريزما الكوتش" : "COACH PERSONALITY MODE:"}
-                        </span>
-                      </div>
-                      
-                      <div className="bg-bg-secondary p-1 rounded-lg flex gap-1">
-                        <button 
-                          onClick={() => { setAiCoachVibe('egyptian'); playLandingSound('tick'); }}
-                          className={`px-2.5 py-1 rounded text-[10px] font-bold transition-all cursor-pointer ${aiCoachVibe === 'egyptian' ? 'bg-accent text-white shadow-xs' : 'text-text-secondary'}`}
-                        >
-                          {isAr ? "مصري بلدي 🇪🇬" : "Colloquial Egyptian 🇪🇬"}
-                        </button>
-                        <button 
-                          onClick={() => { setAiCoachVibe('strategic'); playLandingSound('tick'); }}
-                          className={`px-2.5 py-1 rounded text-[10px] font-bold transition-all cursor-pointer ${aiCoachVibe === 'strategic' ? 'bg-accent text-white shadow-xs' : 'text-text-secondary'}`}
-                        >
-                          {isAr ? "استراتيجي مهني 📈" : "Corporate Mentor 📈"}
-                        </button>
-                      </div>
+                    {/* Distinct architectural mini-preview per vibe */}
+                    <div
+                      className="h-44 p-4 border-b border-border/50 relative overflow-hidden flex flex-col justify-between"
+                      style={{
+                        backgroundColor: cardBg,
+                        backgroundImage:
+                          preset.id === 'mood-2'
+                            ? `radial-gradient(${isDark ? 'rgba(228,147,158,0.22)' : 'rgba(229,176,184,0.6)'} 2px, transparent 2.2px)`
+                            : undefined,
+                        backgroundSize: preset.id === 'mood-2' ? '26px 26px' : undefined,
+                      }}
+                    >
+                      {preset.id === 'classic' && (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="h-2.5 w-20 rounded-full bg-current opacity-20" />
+                            <span className="w-5 h-5 rounded-md" style={{ backgroundColor: ac }} />
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 mt-3 flex-1">
+                            <div className="col-span-2 rounded-xl border border-black/10 p-2.5 flex flex-col justify-end" style={{ backgroundColor: innerBg }}>
+                              <div className="h-2 w-2/3 rounded-full mb-1.5" style={{ backgroundColor: ac, opacity: 0.7 }} />
+                              <div className="h-1.5 w-1/2 rounded-full bg-current opacity-15" />
+                            </div>
+                            <div className="rounded-xl border border-black/10 p-2 flex flex-col gap-1.5 justify-center" style={{ backgroundColor: innerBg }}>
+                              <div className="h-1.5 w-full rounded-full bg-current opacity-15" />
+                              <div className="h-1.5 w-3/4 rounded-full" style={{ backgroundColor: ac, opacity: 0.55 }} />
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {preset.id === 'mood-1' && (
+                        <>
+                          <div className="h-16 rounded-xl overflow-hidden border border-black/8 relative" style={{ backgroundColor: innerBg }}>
+                            <svg viewBox="0 0 240 64" className="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+                              <circle cx="195" cy="18" r="10" fill={ac} fillOpacity="0.35" />
+                              <path d="M0,48 Q60,26 125,44 T240,36 L240,64 L0,64 Z" fill={ac} fillOpacity="0.28" />
+                              <path d="M0,56 Q80,38 155,54 T240,46 L240,64 L0,64 Z" fill={ac} fillOpacity="0.48" />
+                            </svg>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 mt-2.5">
+                            {[0, 1, 2].map((i) => (
+                              <div key={i} className="h-14 rounded-xl border border-black/8 p-2 flex flex-col justify-between" style={{ backgroundColor: innerBg }}>
+                                <span className="w-3 h-3 rounded-full" style={{ backgroundColor: ac, opacity: 0.4 + i * 0.2 }} />
+                                <span className="h-1.5 w-3/4 rounded-full bg-current opacity-15" />
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      {preset.id === 'mood-2' && (
+                        <div className="flex flex-col justify-between h-full">
+                          <div className="grid grid-cols-3 gap-2">
+                            {[62, 80, 48].map((pct, i) => (
+                              <div key={i} className="rounded-2xl p-2 border border-black/6 flex flex-col items-center justify-center shadow-sm" style={{ backgroundColor: innerBg }}>
+                                <svg width="34" height="34" className="-rotate-90">
+                                  <circle cx="17" cy="17" r="13" fill="none" stroke={ac} strokeOpacity="0.2" strokeWidth="3.5" />
+                                  <circle
+                                    cx="17"
+                                    cy="17"
+                                    r="13"
+                                    fill="none"
+                                    stroke={i === 1 ? '#6e9a6b' : i === 2 ? '#5a8cd1' : ac}
+                                    strokeWidth="3.5"
+                                    strokeLinecap="round"
+                                    strokeDasharray={82}
+                                    strokeDashoffset={82 - (pct / 100) * 82}
+                                  />
+                                </svg>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="rounded-2xl p-2.5 border border-black/6 shadow-sm flex items-center gap-2" style={{ backgroundColor: innerBg }}>
+                            {['#e3b39f', '#9dc0bb', '#9db38e'].map((bg, i) => (
+                              <span key={i} className="h-10 flex-1 rounded-lg border border-white/60" style={{ backgroundColor: bg }} />
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Chat Bubble Container Screen */}
-                    <div className="bg-bg-primary/95 border border-border/30 rounded-2xl p-4 h-[160px] overflow-y-auto space-y-3 shadow-inner">
-                      {chatMessages.map((msg, idx) => (
-                        <div key={idx} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`p-3 max-w-[85%] rounded-2xl text-xs leading-relaxed ${msg.sender === 'user' ? 'bg-accent text-white rounded-br-none' : 'bg-bg-secondary text-text-primary border border-border/20 rounded-bl-none'}`}>
-                            {msg.text}
-                          </div>
+                    <div className="p-5 flex items-start justify-between gap-3 flex-1">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-display font-bold text-base text-text-primary">
+                            {isAr ? `${preset.label} · ${preset.nameAr}` : `${preset.label} · ${preset.nameEn}`}
+                          </h3>
+                        </div>
+                        <p className="text-[11px] font-semibold text-accent mt-1">
+                          {isAr ? preset.vibeTagAr : preset.vibeTagEn}
+                        </p>
+                        <p className="text-xs text-text-secondary mt-1.5 leading-relaxed">
+                          {isAr ? preset.descAr : preset.descEn}
+                        </p>
+                      </div>
+                      <span
+                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          selected
+                            ? 'bg-accent text-white'
+                            : 'bg-bg-secondary text-text-secondary group-hover:text-text-primary'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* CORE CAPABILITIES GRID */}
+        <section id="features" className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-24">
+          <div className="max-w-2xl mb-12">
+            <p className="text-xs font-bold uppercase tracking-widest text-accent">
+              {isAr ? 'كل أدواتك في مكان واحد' : 'Everything You Need Daily'}
+            </p>
+            <h2 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-text-primary tracking-tight [text-wrap:balance]">
+              {isAr ? 'مصمم ليقلل التشتت ويزيد الوضوح' : 'Designed for steady momentum, not clutter'}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {features.map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <article
+                  key={feat.num}
+                  className="rounded-2xl border border-border bg-bg-card p-6 flex flex-col justify-between transition-colors hover:border-accent/40"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-5">
+                      <span className="w-10 h-10 rounded-xl bg-bg-secondary text-accent flex items-center justify-center">
+                        <Icon className="w-5 h-5" />
+                      </span>
+                      <span className="text-xs font-mono text-text-secondary tabular-nums">{feat.num}</span>
+                    </div>
+                    <h3 className="font-display font-bold text-lg text-text-primary">
+                      {isAr ? feat.titleAr : feat.titleEn}
+                    </h3>
+                    <p className="mt-2 text-sm text-text-secondary leading-relaxed">
+                      {isAr ? feat.descAr : feat.descEn}
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* INTERACTIVE MODULE PREVIEW */}
+        <section id="preview" className="py-16 sm:py-24 border-t border-border/60 bg-bg-secondary/25">
+          <div className="max-w-6xl mx-auto px-5 sm:px-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-accent">
+                  {isAr ? 'جولة سريعة' : 'Inside the Workspace'}
+                </p>
+                <h2 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-text-primary tracking-tight">
+                  {isAr ? 'كل قسم مترابط مع الباقي' : 'See how every view fits together'}
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-bg-card border border-border">
+                {previewTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activePreview === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActivePreview(tab.id)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'text-text-secondary hover:text-text-primary hover:bg-bg-secondary'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{isAr ? tab.labelAr : tab.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-border bg-bg-card p-6 sm:p-8 min-h-[280px] shadow-[var(--mood-shadow)]">
+              <AnimatePresence mode="wait">
+                {activePreview === 'daily' && (
+                  <motion.div
+                    key="daily"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.22 }}
+                    className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center"
+                  >
+                    <div className="md:col-span-1 space-y-3">
+                      <h3 className="font-display font-bold text-2xl text-text-primary">
+                        {isAr ? 'متابعة يومية هادئة' : 'Quiet daily rhythms'}
+                      </h3>
+                      <p className="text-sm text-text-secondary leading-relaxed">
+                        {isAr
+                          ? 'سجل أكواب المياه، حالة مزاجك، وساعات نومك، مع حفظ فوري في قاعدة البيانات لكل يوم.'
+                          : 'Log hydration, emotional check-ins, and sleep hours with automatic per-day cloud sync.'}
+                      </p>
+                    </div>
+                    <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      {[
+                        { labelEn: 'Hydration', labelAr: 'المياه', val: '6 / 8', subEn: 'Glasses today', subAr: 'أكواب اليوم' },
+                        { labelEn: 'Mood', labelAr: 'المزاج', val: isAr ? 'رايق' : 'Good', subEn: 'Daily check-in', subAr: 'تسجيل اليوم' },
+                        { labelEn: 'Sleep', labelAr: 'النوم', val: '7.5 h', subEn: 'Restful night', subAr: 'ساعات راحة' },
+                      ].map((stat) => (
+                        <div key={stat.labelEn} className="rounded-2xl bg-bg-secondary/60 border border-border p-5">
+                          <p className="text-xs font-semibold text-text-secondary">{isAr ? stat.labelAr : stat.labelEn}</p>
+                          <p className="mt-2 font-display font-bold text-2xl text-text-primary tabular-nums">{stat.val}</p>
+                          <p className="mt-1 text-xs text-text-secondary">{isAr ? stat.subAr : stat.subEn}</p>
                         </div>
                       ))}
-
-                      {isAiTyping && (
-                        <div className="flex justify-start">
-                          <div className="bg-bg-secondary p-3 rounded-2xl rounded-bl-none border border-border/20 flex gap-1">
-                            <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce" />
-                            <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce [animation-delay:0.2s]" />
-                            <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce [animation-delay:0.4s]" />
-                          </div>
-                        </div>
-                      )}
                     </div>
+                  </motion.div>
+                )}
 
-                    {/* Sample user cues templates to tap */}
-                    <div className="space-y-1.5 pt-1">
-                      <p className="text-[10px] uppercase font-bold text-text-secondary/70">{isAr ? "إختر شيئاً لتقوله للكوتش الذكي:" : "Pick a message bubble to test coach response:"}</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button 
-                          onClick={() => handleAiSampleClick(1)}
-                          disabled={isAiTyping}
-                          className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-bg-secondary/40 border border-border/30 hover:border-accent hover:bg-bg-secondary transition-all cursor-pointer"
-                        >
-                          {isAr ? "🥱 كسلان ومش قادر أذاكر" : "🥱 Procrastinating heavily"}
-                        </button>
-                        <button 
-                          onClick={() => handleAiSampleClick(2)}
-                          disabled={isAiTyping}
-                          className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-bg-secondary/40 border border-border/30 hover:border-accent hover:bg-bg-secondary transition-all cursor-pointer"
-                        >
-                          {isAr ? "🤯 أفكاري متلخبطة ومضغوط" : "🤯 Feeling deeply stressed"}
-                        </button>
-                        <button 
-                          onClick={() => handleAiSampleClick(3)}
-                          disabled={isAiTyping}
-                          className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-bg-secondary/40 border border-border/30 hover:border-accent hover:bg-bg-secondary transition-all cursor-pointer"
-                        >
-                          {isAr ? "📈 عايز خطة سريعة للمستقبل" : "📈 Quick development plan"}
-                        </button>
+                {activePreview === 'calendar' && (
+                  <motion.div
+                    key="calendar"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.22 }}
+                    className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center"
+                  >
+                    <div className="md:col-span-1 space-y-3">
+                      <h3 className="font-display font-bold text-2xl text-text-primary">
+                        {isAr ? 'تقويمك وأولوياتك معًا' : 'Events and tasks side by side'}
+                      </h3>
+                      <p className="text-sm text-text-secondary leading-relaxed">
+                        {isAr
+                          ? 'اعرض يومك أو أسبوعك أو شهرك بالكامل مع إمكانية إضافة أحداث مخصصة ومزامنتها تلقائيًا.'
+                          : 'Switch cleanly between Day, Week, and Month views with synced custom events and task due dates.'}
+                      </p>
+                    </div>
+                    <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {[
+                        { time: '09:00', titleEn: 'Focus block: Design review', titleAr: 'جلسة تركيز: مراجعة التصميم' },
+                        { time: '11:30', titleEn: 'Team stand-up', titleAr: 'اجتماع الفريق اليومي' },
+                        { time: '14:00', titleEn: 'Project milestone check', titleAr: 'مراجعة مرحلة المشروع' },
+                        { time: '18:30', titleEn: 'Evening walk & reading', titleAr: 'مشي مسائي وقراءة' },
+                      ].map((ev) => (
+                        <div key={ev.time} className="rounded-xl bg-bg-secondary/60 border border-border p-4 flex items-center gap-3">
+                          <span className="text-xs font-mono font-bold text-accent tabular-nums shrink-0">{ev.time}</span>
+                          <span className="text-sm font-medium text-text-primary truncate">
+                            {isAr ? ev.titleAr : ev.titleEn}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+
+                {activePreview === 'insights' && (
+                  <motion.div
+                    key="insights"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.22 }}
+                    className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center"
+                  >
+                    <div className="md:col-span-1 space-y-3">
+                      <h3 className="font-display font-bold text-2xl text-text-primary">
+                        {isAr ? 'رسوم بيانية من إنجازاتك الفعلية' : 'Visual proof of your consistency'}
+                      </h3>
+                      <p className="text-sm text-text-secondary leading-relaxed">
+                        {isAr
+                          ? 'تتحرك الرسوم البيانية وخريطة النشاط تلقائيًا مع كل مهمة وعادة تنجزها بدون أي بيانات وهمية.'
+                          : 'Interactive bars, trends, and consistency heatmaps update automatically from your real Supabase records.'}
+                      </p>
+                    </div>
+                    <div className="md:col-span-2 rounded-2xl bg-bg-secondary/60 border border-border p-5">
+                      <div className="flex items-end gap-2.5 h-32">
+                        {[38, 62, 50, 78, 66, 90, 74, 86, 58, 94].map((height, i) => (
+                          <div key={i} className="flex-1 h-full flex items-end">
+                            <div
+                              className="w-full rounded-t-md bg-accent transition-all duration-300"
+                              style={{ height: `${height}%`, opacity: 0.45 + (height / 180) }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-3 flex items-center justify-between text-[11px] text-text-secondary font-medium">
+                        <span>{isAr ? 'آخر ١٠ أسابيع' : 'Last 10 weeks'}</span>
+                        <span className="tabular-nums">{isAr ? 'يتحدث تلقائيًا' : 'Live from your data'}</span>
                       </div>
                     </div>
                   </motion.div>
                 )}
 
+                {activePreview === 'notes' && (
+                  <motion.div
+                    key="notes"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.22 }}
+                    className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center"
+                  >
+                    <div className="md:col-span-1 space-y-3">
+                      <h3 className="font-display font-bold text-2xl text-text-primary">
+                        {isAr ? 'ملاحظات مترابطة ومؤقت تركيز' : 'Linked notes & focused timers'}
+                      </h3>
+                      <p className="text-sm text-text-secondary leading-relaxed">
+                        {isAr
+                          ? 'اربط ملاحظاتك بمهامك ومشاريعك باستخدام @، وادخل في جلسة تركيز عميق ببومودورو.'
+                          : 'Keep notes connected to your projects and tasks while running calm Pomodoro work sessions.'}
+                      </p>
+                    </div>
+                    <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="rounded-2xl bg-bg-secondary/60 border border-border p-5 space-y-2">
+                        <div className="flex items-center gap-2 text-accent text-xs font-semibold">
+                          <CheckSquare className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'ملاحظة مرتبطة' : 'Linked Note'}</span>
+                        </div>
+                        <p className="text-sm font-semibold text-text-primary">
+                          {isAr ? 'خطة الربع الجديد' : 'Q2 planning draft'}
+                        </p>
+                        <p className="text-xs text-text-secondary leading-relaxed">
+                          {isAr ? 'ربط مباشر مع @المشروع و@المهام اليومية لسهولة المتابعة.' : 'Directly linked to active milestones and daily priorities.'}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-bg-secondary/60 border border-border p-5 flex flex-col justify-between">
+                        <div className="flex items-center gap-2 text-accent text-xs font-semibold">
+                          <Timer className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'جلسة تركيز' : 'Focus Timer'}</span>
+                        </div>
+                        <p className="font-display font-bold text-3xl text-text-primary tabular-nums mt-2">
+                          25:00
+                        </p>
+                        <p className="text-xs text-text-secondary mt-1">
+                          {isAr ? 'بومودورو قابل للتخصيص' : 'Customizable work & break intervals'}
+                        </p>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
               </AnimatePresence>
             </div>
-
           </div>
         </section>
 
-        {/* SECTION 2: PRODUCTIVITY PERSONALITY IN-DEPTH QUIZ */}
-        <section className="mb-24 md:mb-32 relative">
-          <div className="max-w-3xl mx-auto glass-card border border-border/40 p-6 md:p-8 rounded-[2.5rem] bg-gradient-to-br from-indigo-500/5 via-accent/3 to-transparent relative overflow-hidden shadow-xl">
-            <div className="absolute top-0 right-0 p-8 opacity-5 select-none pointer-events-none">
-              <Star size={180} className="text-accent" />
-            </div>
+        {/* FAQ ACCORDION */}
+        <section id="faq" className="max-w-3xl mx-auto px-5 sm:px-8 py-16 sm:py-24">
+          <div className="text-center mb-10">
+            <h2 className="font-display font-bold text-3xl sm:text-4xl text-text-primary tracking-tight">
+              {isAr ? 'أسئلة شائعة' : 'Frequently asked questions'}
+            </h2>
+          </div>
 
-            <div className="relative z-10">
-              
-              {!quizFinished ? (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase text-accent tracking-widest bg-accent/15 px-3 py-1 rounded-full border border-accent/25">
-                      {isAr ? "اختبار شخصيتك الذكي" : "LIFE OS AUDIT QUIZ"}
+          <div className="divide-y divide-border border-t border-b border-border">
+            {faqs.map((item, idx) => {
+              const open = expandedFaq === idx;
+              return (
+                <div key={idx}>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedFaq(open ? null : idx)}
+                    className="w-full py-5 flex items-center justify-between gap-4 text-start cursor-pointer group"
+                  >
+                    <span className="font-display font-semibold text-base sm:text-lg text-text-primary group-hover:text-accent transition-colors">
+                      {isAr ? item.qAr : item.qEn}
                     </span>
-                    <span className="text-xs font-mono text-text-secondary font-bold">Step {quizStep} of 3</span>
-                  </div>
-
-                  {/* PROGRESS BAR */}
-                  <div className="bg-bg-secondary h-2.5 rounded-full overflow-hidden w-full">
-                    <motion.div 
-                      className="bg-accent h-full"
-                      initial={{ width: '0%' }}
-                      animate={{ width: `${(quizStep / 3) * 100}%` }}
+                    <ChevronDown
+                      className={`w-5 h-5 text-text-secondary shrink-0 transition-transform duration-200 ${
+                        open ? 'rotate-180 text-accent' : ''
+                      }`}
                     />
-                  </div>
-
-                  {/* QUEST-1 */}
-                  {quizStep === 1 && (
-                    <motion.div 
-                      initial={{ opacity: 0, x: 20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      className="space-y-4"
-                    >
-                      <h3 className="text-lg md:text-xl font-bold text-text-primary">
-                        {isAr ? "كيف تبدأ صباحك ويومك الجديد عادةً؟" : "How do you typically launch your morning?"}
-                      </h3>
-                      <div className="grid grid-cols-1 gap-2.5">
-                        <button 
-                          onClick={() => handleQuizAnswer('A')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "📱 التصفح غير المحدود لسوشيال ميديا مع كوب قهوة وشعور فوري بالذنب!" : "📱 Scroll TikTok/Socials immediately accompanied by quick regret."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                        <button 
-                          onClick={() => handleQuizAnswer('B')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "🗓️ كتابة قائمة مهام فائقة الدقة بجرام الدقيقة والشعور بالتوتر من الآن!" : "🗓️ Construct highly structured checklist and feel pre-stressed."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                        <button 
-                          onClick={() => handleQuizAnswer('C')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "⏰ الاستيقاظ المذعور قبل العمل بربع ساعة مع شرب الشوكولاتة في الطريق!" : "⏰ Wake up in complete adrenaline survival panic 15m before shift."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {/* QUEST-2 */}
-                  {quizStep === 2 && (
-                    <motion.div 
-                      initial={{ opacity: 0, x: 20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      className="space-y-4"
-                    >
-                      <h3 className="text-lg md:text-xl font-bold text-text-primary">
-                        {isAr ? "ما العائق الأكبر الذي تود تحطيمه وبناء عادات بديلة له؟" : "What is the primary roadblock you wish to dissolve?"}
-                      </h3>
-                      <div className="grid grid-cols-1 gap-2.5">
-                        <button 
-                          onClick={() => handleQuizAnswer('A')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "🎮 التسويف والمماطلة (عندي شغف بس ببقي كسلان)" : "🎮 Procrastination is basically my full-time sport with lazy cycles."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                        <button 
-                          onClick={() => handleQuizAnswer('B')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "🤯 تشتت التركيز والبدء في ١٥ مشروع ثم الإجهاد والوقوف!" : "🤯 Fragmentation: starting 12 tasks at once, ending in absolute burnout."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                        <button 
-                          onClick={() => handleQuizAnswer('C')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "⏳ تشتيت وضياع الوقت وصعوبة تنظيم الأنشطة زمنيا" : "⏳ Diluted timeline awareness with difficulty planning weeks."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {/* QUEST-3 */}
-                  {quizStep === 3 && (
-                    <motion.div 
-                      initial={{ opacity: 0, x: 20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      className="space-y-4"
-                    >
-                      <h3 className="text-lg md:text-xl font-bold text-text-primary">
-                        {isAr ? "ما أسلوب التدريب والمتابعة الذي يجعلك تنجز بالفعل؟" : "What style of mentoring triggers actual results in you?"}
-                      </h3>
-                      <div className="grid grid-cols-1 gap-2.5">
-                        <button 
-                          onClick={() => handleQuizAnswer('A')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "🇪🇬 نبرة التدريب المصرية المقربة: 'قوم وبلاش دلع ملوش لازمة وعف العافية!'" : "🇪🇬 Close Egyptian Coach vibe: Direct, slightly severe, supportive brother style."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                        <button 
-                          onClick={() => handleQuizAnswer('B')}
-                          className="p-4 text-left font-bold text-xs md:text-sm bg-bg-secondary/40 border border-border/20 rounded-xl hover:border-accent hover:bg-accent/5 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <span>{isAr ? "💼 الأرقام الدقيقة والمسارات والنسب المئوية والذكاء الاصطناعي الاستراتيجي" : "💼 Meticulous key indicators, precise stats, strategic and direct pathing."}</span>
-                          <ArrowRight size={14} className="text-text-secondary" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {open && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden"
+                      >
+                        <p className="pb-5 text-sm sm:text-base text-text-secondary leading-relaxed">
+                          {isAr ? item.aAr : item.aEn}
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
-              ) : (
-                // SHOW DYNAMIC RESULTS
-                <motion.div 
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="space-y-5 text-center"
-                >
-                  <div className="w-16 h-16 rounded-full bg-accent/20 mx-auto flex items-center justify-center text-4xl">
-                    🏆
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-text-secondary">{isAr ? "التحليل الاستراتيجي النهائي لشخصيتك" : "AUDIT COMPLETED"}</span>
-                    <h3 className="text-2xl md:text-3xl font-display font-black text-text-primary mt-1">
-                      {getQuizResult().title}
-                    </h3>
-                  </div>
-
-                  <div className="bg-bg-secondary/50 border border-border/30 rounded-2xl p-5 text-xs md:text-sm text-text-secondary leading-relaxed max-w-lg mx-auto">
-                    <p className="font-bold text-text-primary">{getQuizResult().desc}</p>
-                    <p className="mt-3 text-accent font-black border-t border-border/20 pt-3">{getQuizResult().advice}</p>
-                  </div>
-
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-400 rounded-full text-xs font-black border border-amber-500/20">
-                    <Star size={13} fill="currentColor" />
-                    <span>Onboarding Bonus: {getQuizResult().xpBoost} XP Unlocked</span>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2 justify-center pt-3">
-                    <button 
-                      onClick={handleGetStarted}
-                      className="px-6 py-3 bg-accent hover:bg-accent-glow text-white font-bold text-xs md:text-sm rounded-xl cursor-pointer shadow-md"
-                    >
-                      {isAr ? "ابدأ رحلتك وادّعي نقاطك الآن" : "Claim Points & Start Free"}
-                    </button>
-                    <button 
-                      onClick={resetQuiz}
-                      className="px-4 py-3 bg-bg-secondary text-text-secondary font-bold text-xs rounded-xl cursor-pointer"
-                    >
-                      {isAr ? "إعادة الاختبار 🔄" : "Re-take Audit 🔄"}
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-
-            </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* Feature Grid with Modern Sleek Visual Layout */}
-        <section className="mb-24 md:mb-32">
-          <div className="text-center mb-16 space-y-2">
-            <h2 className="text-2xl md:text-4xl font-display font-bold text-text-primary tracking-tight">
-              {t.featuresTitle}
+        {/* CLOSING CTA */}
+        <section className="max-w-5xl mx-auto px-5 sm:px-8 pb-20">
+          <div className="rounded-3xl border border-border bg-bg-card p-8 sm:p-12 text-center shadow-[var(--mood-shadow)]">
+            <h2 className="font-display font-bold text-2xl sm:text-4xl text-text-primary tracking-tight [text-wrap:balance]">
+              {isAr ? 'جاهز تبدأ يومك بهدوء وتركيز؟' : 'Ready for a calmer way to organize your day?'}
             </h2>
-            <p className="text-xs md:text-sm text-text-secondary max-w-lg mx-auto">
-              {t.featuresSubtitle}
+            <p className="mt-3 text-sm sm:text-base text-text-secondary max-w-xl mx-auto">
+              {isAr
+                ? 'اختَر المود الذي يعجبك، سجل دخولك، وابدأ متابعة عاداتك ومهامك ومكتبتك في مكان واحد.'
+                : 'Keep the mood you just picked, sign in, and start tracking your routines, goals, and library seamlessly.'}
             </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            
-            {/* Feature 1 - Large AI Coach Feature block */}
-            <div className="md:col-span-2 glass-card p-6 md:p-8 rounded-[2rem] border border-border/40 relative overflow-hidden group hover:border-accent/30 transition-all duration-300">
-              <div className={`absolute top-0 ${isAr ? 'left-0' : 'right-0'} w-48 h-48 bg-accent/8 blur-3xl rounded-full pointer-events-none`} />
-              <div className="relative z-10 flex flex-col justify-between h-full">
-                <div>
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent to-indigo-500 flex items-center justify-center mb-5 shadow-inner">
-                    <Brain className="text-white" size={24} />
-                  </div>
-                  <h3 className="text-lg md:text-xl font-bold mb-2 flex items-center gap-2">
-                    <span>{t.aiCoachTitle}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent/15 text-accent font-extrabold uppercase">Premium</span>
-                  </h3>
-                  <p className="text-xs md:text-sm text-text-secondary leading-relaxed max-w-xl">
-                    {t.aiCoachDesc}
-                  </p>
-                </div>
-                <div className="mt-6 flex flex-wrap gap-2">
-                  <span className="text-[10px] px-2.5 py-1 rounded-lg bg-bg-secondary font-mono text-text-secondary border border-border/20">Custom Strategies</span>
-                  <span className="text-[10px] px-2.5 py-1 rounded-lg bg-bg-secondary font-mono text-text-secondary border border-border/20">Egyptian Colloquial Mentor</span>
-                  <span className="text-[10px] px-2.5 py-1 rounded-lg bg-bg-secondary font-mono text-text-secondary border border-border/20">JSON Mode</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Feature 2 - Smart Tasks */}
-            <div className="glass-card p-6 rounded-[2rem] border border-border/40 relative overflow-hidden group hover:border-accent/35 transition-all duration-300">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-indigo-500/5 blur-2xl rounded-full" />
-              <div className="relative z-10 flex flex-col justify-between h-full">
-                <div>
-                  <div className="w-11 h-11 rounded-lg bg-bg-secondary border border-border/20 flex items-center justify-center mb-5">
-                    <ListTodo className="text-accent" size={21} />
-                  </div>
-                  <h3 className="text-base font-bold mb-1.5">{t.tasksTitle}</h3>
-                  <p className="text-xs text-text-secondary leading-relaxed">
-                    {t.tasksDesc}
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-border/10 flex items-center justify-between text-[11px] text-text-secondary">
-                  <span>Kanban & Calendar View</span>
-                  <Compass size={13} className="text-accent" />
-                </div>
-              </div>
-            </div>
-
-            {/* Feature 3 - Habits Tracker */}
-            <div className="glass-card p-6 rounded-[2rem] border border-border/40 relative overflow-hidden group hover:border-accent/35 transition-all duration-300">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-orange-500/5 blur-2xl rounded-full" />
-              <div className="relative z-10 flex flex-col justify-between h-full">
-                <div>
-                  <div className="w-11 h-11 rounded-lg bg-bg-secondary border border-border/20 flex items-center justify-center mb-5">
-                    <Target className="text-orange-400" size={21} />
-                  </div>
-                  <h3 className="text-base font-bold mb-1.5">{t.habitsTitle}</h3>
-                  <p className="text-xs text-text-secondary leading-relaxed">
-                    {t.habitsDesc}
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-border/10 flex items-center justify-between text-[11px] text-text-secondary">
-                  <span>Streaks 🔥 Tracker</span>
-                  <BarChart size={13} className="text-orange-400" />
-                </div>
-              </div>
-            </div>
-
-            {/* Feature 4 - Pomodoro */}
-            <div className="md:col-span-2 glass-card p-6 md:p-8 rounded-[2rem] border border-border/40 relative overflow-hidden group hover:border-accent/30 transition-all duration-300">
-              <div className="absolute top-0 right-0 w-48 h-48 bg-rose-500/5 blur-3xl rounded-full" />
-              <div className="relative z-10 flex flex-col justify-between h-full">
-                <div>
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-rose-400 to-rose-600 flex items-center justify-center mb-5 shadow-inner">
-                    <Zap className="text-white" size={24} />
-                  </div>
-                  <h3 className="text-lg md:text-xl font-bold mb-2">{t.pomoTitle}</h3>
-                  <p className="text-xs md:text-sm text-text-secondary leading-relaxed max-w-xl">
-                    {t.pomoDesc}
-                  </p>
-                </div>
-                <div className="mt-6 flex gap-3 text-xs font-mono text-text-secondary">
-                  <span className="flex items-center gap-1"><CheckCircle2 size={13} className="text-rose-500" /> Retro Ticks</span>
-                  <span className="flex items-center gap-1"><CheckCircle2 size={13} className="text-rose-500" /> Floating Widgets</span>
-                  <span className="flex items-center gap-1"><CheckCircle2 size={13} className="text-rose-500" /> Responsive Alarm</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Feature 5 - Strategic Roadmaps */}
-            <div className="glass-card p-6 rounded-[2rem] border border-border/40 relative overflow-hidden group hover:border-accent/35 transition-all duration-300">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-accent/5 blur-2xl rounded-full" />
-              <div className="relative z-10 flex flex-col justify-between h-full">
-                <div>
-                  <div className="w-11 h-11 rounded-lg bg-bg-secondary border border-border/20 flex items-center justify-center mb-5">
-                    <Calendar className="text-accent" size={21} />
-                  </div>
-                  <h3 className="text-base font-bold mb-1.5">{t.plansTitle}</h3>
-                  <p className="text-xs text-text-secondary leading-relaxed">
-                    {t.plansDesc}
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-border/10 flex items-center justify-between text-[11px] text-text-secondary">
-                  <span>Custom AI Milestones</span>
-                  <Sparkles size={13} className="text-accent animate-pulse" />
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </section>
-
-        {/* Step by Step Progression Map */}
-        <section className="mb-24 md:mb-32 py-12 border-t border-b border-border/20">
-          <div className="text-center mb-16 space-y-2">
-            <h2 className="text-2xl md:text-4xl font-display font-bold text-text-primary tracking-tight">
-              {t.howItWorks}
-            </h2>
-            <p className="text-xs md:text-sm text-text-secondary">
-              {t.howItWorksDesc}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="space-y-3 bg-bg-secondary/30 border border-border/20 rounded-2xl p-6 hover:-translate-y-1 transition-all duration-200">
-              <Compass className="w-8 h-8 text-accent mb-2" />
-              <h3 className="text-base font-bold text-text-primary">{t.step1Title}</h3>
-              <p className="text-xs text-text-secondary leading-relaxed">{t.step1Desc}</p>
-            </div>
-            
-            <div className="space-y-3 bg-bg-secondary/30 border border-border/20 rounded-2xl p-6 hover:-translate-y-1 transition-all duration-200">
-              <Target className="w-8 h-8 text-accent mb-2" />
-              <h3 className="text-base font-bold text-text-primary">{t.step2Title}</h3>
-              <p className="text-xs text-text-secondary leading-relaxed">{t.step2Desc}</p>
-            </div>
-
-            <div className="space-y-3 bg-bg-secondary/30 border border-border/20 rounded-2xl p-6 hover:-translate-y-1 transition-all duration-200">
-              <Sparkles className="w-8 h-8 text-accent mb-2" />
-              <h3 className="text-base font-bold text-text-primary">{t.step3Title}</h3>
-              <p className="text-xs text-text-secondary leading-relaxed">{t.step3Desc}</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Modern Conversion CTA Board */}
-        <section className="text-center py-16 md:py-20 px-6 md:px-8 bg-gradient-to-br from-bg-secondary via-bg-card to-accent/[0.03] rounded-[3rem] relative overflow-hidden border border-border/40 shadow-xl">
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent to-accent/5 pointer-events-none" />
-          <div className="relative z-10 max-w-2xl mx-auto space-y-6">
-            <h2 className="text-3xl md:text-5xl font-display font-bold mb-4 tracking-tight leading-tight">
-              {t.ctaTitle}
-            </h2>
-            <p className="text-xs md:text-base text-text-secondary leading-relaxed">
-              {t.ctaDesc}
-            </p>
-            <div className="pt-4">
-              <button 
-                onClick={handleGetStarted}
-                className="w-full sm:w-auto px-10 py-4 rounded-2xl bg-accent hover:bg-accent-glow text-white font-bold text-base hover:scale-105 active:scale-95 transition-all duration-200 shadow-xl cursor-pointer"
+            <div className="mt-7 flex justify-center">
+              <button
+                type="button"
+                onClick={handlePrimaryAction}
+                className="px-7 py-3.5 rounded-xl bg-accent text-white text-sm sm:text-base font-semibold hover:opacity-90 transition-all shadow-sm cursor-pointer flex items-center gap-2"
               >
-                {hasSession ? t.backToDashboard : t.ctaBtn}
+                <span>{hasSession ? (isAr ? 'افتح التطبيق' : 'Open Dashboard') : isAr ? 'إنشاء حسابك الآن' : 'Get Started'}</span>
+                <ArrowIcon className="w-4 h-4" />
               </button>
             </div>
           </div>
         </section>
-
       </main>
 
-      {/* Structured Footer */}
-      <footer className="border-t border-border/35 py-12 bg-bg-secondary/20">
-        <div className="max-w-6xl mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-indigo-500 flex items-center justify-center text-white font-bold text-sm">
-              L
-            </div>
-            <span className="font-display font-bold text-base">Life OS</span>
+      {/* QUIET FOOTER */}
+      <footer className="border-t border-border/60 py-8">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-text-secondary">
+          <div className="flex items-center gap-2">
+            <Flower2 className="w-4 h-4 text-accent" />
+            <span className="font-semibold text-text-primary">AI Coach Pro</span>
           </div>
-          
-          <div className="flex items-center gap-6 text-xs font-medium">
-            <Link href="/terms">
-              <span className="text-text-secondary hover:text-accent transition-colors cursor-pointer border-b border-transparent hover:border-accent/30 pb-0.5">
-                {isAr ? "شروط الخدمة" : "Terms of Service"}
-              </span>
+          <div className="flex items-center gap-6">
+            <Link href="/privacy" className="hover:text-text-primary transition-colors">
+              {isAr ? 'الخصوصية' : 'Privacy'}
             </Link>
-            <span className="text-border/40">•</span>
-            <Link href="/privacy">
-              <span className="text-text-secondary hover:text-accent transition-colors cursor-pointer border-b border-transparent hover:border-accent/30 pb-0.5">
-                {isAr ? "سياسة الخصوصية" : "Privacy Policy"}
-              </span>
+            <Link href="/terms" className="hover:text-text-primary transition-colors">
+              {isAr ? 'الشروط' : 'Terms'}
             </Link>
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="hover:text-text-primary transition-colors cursor-pointer"
+            >
+              {hasSession ? (isAr ? 'لوحة التحكم' : 'Dashboard') : isAr ? 'تسجيل الدخول' : 'Sign In'}
+            </button>
           </div>
-
-          <p className="text-text-secondary text-xs font-mono">
-            © {new Date().getFullYear()} {t.footerText}
-          </p>
         </div>
       </footer>
     </div>
   );
-};
-
-export default LandingPage;
+}

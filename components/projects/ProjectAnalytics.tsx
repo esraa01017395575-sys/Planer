@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { BrainCircuit, ThumbsUp, Frown, Sparkles, Clock, CalendarDays, Loader2 } from 'lucide-react';
+import { BrainCircuit, ThumbsUp, Frown, Clock, CalendarDays, Loader2 } from 'lucide-react';
+import { AccentStarIcon } from '../ui/CoachIcons';
 import { supabase } from '../../lib/supabase';
 import { useAppContext } from '../../context/AppContext';
 
@@ -176,7 +177,7 @@ export const ProjectAnalytics: React.FC<ProjectAnalyticsProps> = ({ projectId })
           </div>
 
           <div className="bg-purple-500/5 border border-purple-500/10 p-3 rounded-xl text-center">
-            <Sparkles className="w-4 h-4 text-purple-400 mx-auto mb-1" />
+            <AccentStarIcon size={16} className="text-purple-400 mx-auto mb-1" />
             <span className="block text-xs font-bold text-purple-400">{data.moodDistribution?.breakthrough || 0}</span>
             <span className="text-[10px] text-text-secondary">
               {isAr ? "إلهام" : "Breakthrough"}

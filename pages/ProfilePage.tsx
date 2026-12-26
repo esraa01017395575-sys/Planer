@@ -1,22 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  User, Mail, Sun, Moon, Zap, Brain, Check, Camera, Upload, 
-  Loader2, Award, Calendar, Activity, CheckSquare, Clock, ArrowLeft 
+  User, Mail, Sun, Moon, Zap, Check, Camera, Upload, 
+  Loader2, Award, Calendar, Activity, CheckSquare, Clock, ArrowLeft,
+  Target, PieChart as PieChartIcon, BarChart3, TrendingUp, Flag
 } from 'lucide-react';
+import { CoachIdeaIcon } from '../components/ui/CoachIcons';
+import { 
+  RadialBarChart, RadialBar, BarChart, Bar, Cell, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, PolarAngleAxis
+} from 'recharts';
 import { supabase } from '../lib/supabase';
 import { useAppContext } from '../context/AppContext';
 import { useLocation } from 'wouter';
 
 const PRESET_AVATARS = [
-  "https://api.dicebear.com/7.x/avataaars/svg?seed=Esraa",
-  "https://api.dicebear.com/7.x/adventurer/svg?seed=Charlie",
-  "https://api.dicebear.com/7.x/lorelei/svg?seed=Mia",
-  "https://api.dicebear.com/7.x/open-peeps/svg?seed=Leo",
-  "https://api.dicebear.com/7.x/bottts/svg?seed=Robo",
-  "https://api.dicebear.com/7.x/big-smile/svg?seed=Amir",
-  "https://api.dicebear.com/7.x/avataaars/svg?seed=Anya",
-  "https://api.dicebear.com/7.x/adventurer/svg?seed=Buster"
+  "https://api.dicebear.com/7.x/personas/svg?seed=Esraa&mouth=smile&eyes=happy&hair=curly",
+  "https://api.dicebear.com/7.x/lorelei/svg?seed=Yasmin&hair=long02&eyebrows=up",
+  "https://api.dicebear.com/7.x/adventurer/svg?seed=Amir&hair=short01&eyes=happy",
+  "https://api.dicebear.com/7.x/notionists/svg?seed=Nour",
+  "https://api.dicebear.com/7.x/personas/svg?seed=Ziad&mouth=smile&eyes=happy",
+  "https://api.dicebear.com/7.x/lorelei/svg?seed=Lina&hair=short04&eyebrows=up",
+  "https://api.dicebear.com/7.x/open-peeps/svg?seed=Karim",
+  "https://api.dicebear.com/7.x/adventurer/svg?seed=Farida&hair=long05&eyes=happy",
+  "https://api.dicebear.com/7.x/notionists/svg?seed=Mariam",
+  "https://api.dicebear.com/7.x/personas/svg?seed=Hana&mouth=smile&eyes=happy&hair=long",
+  "https://api.dicebear.com/7.x/lorelei/svg?seed=Omar&hair=short02&eyebrows=up",
+  "https://api.dicebear.com/7.x/bottts/svg?seed=AI-Coach"
 ];
 
 export function ProfilePage() {
@@ -44,6 +53,12 @@ export function ProfilePage() {
     xpTotal: 0,
     streakDays: 0
   });
+
+  // Goals Visualization state
+  const [goals, setGoals] = useState<any[]>([]);
+  const [isUsingDemoGoals, setIsUsingDemoGoals] = useState(false);
+  const [vizType, setVizType] = useState<'ring' | 'bars'>('ring');
+  const [timeframeFilter, setTimeframeFilter] = useState<'all' | 'quarterly' | 'yearly'>('all');
 
   const fetchProfileAndStats = async () => {
     try {
@@ -123,6 +138,48 @@ export function ProfilePage() {
         xpTotal: xp,
         streakDays: streak
       });
+
+      // Fetch Quarterly and Annual Goals and their Milestones
+      const { data: goalsData, error: goalsErr } = await supabase
+        .from('goals')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .in('timeframe', ['quarterly', 'yearly']);
+
+      if (!goalsErr && goalsData && goalsData.length > 0) {
+        const { data: milestonesData } = await supabase
+          .from('milestones')
+          .select('goal_id, is_done')
+          .in('goal_id', goalsData.map(g => g.id));
+
+        const processedGoals = goalsData.map(goal => {
+          const goalMilestones = milestonesData?.filter(m => m.goal_id === goal.id) || [];
+          const totalMilestones = goalMilestones.length;
+          const completedMilestones = goalMilestones.filter(m => m.is_done).length;
+          const progressPercent = totalMilestones > 0 ? Math.round((completedMilestones / totalMilestones) * 100) : 0;
+          return {
+            id: goal.id,
+            title: goal.title,
+            timeframe: goal.timeframe,
+            progress: progressPercent,
+            total: totalMilestones,
+            completed: completedMilestones
+          };
+        });
+
+        setGoals(processedGoals);
+        setIsUsingDemoGoals(false);
+      } else {
+        // Use demo goals as fallbacks
+        const demoGoalsList = [
+          { id: 'demo-1', title: isAr ? 'إتقان هندسة برمجيات الذكاء الاصطناعي' : 'Master AI Software Engineering', timeframe: 'yearly', progress: 65, total: 6, completed: 4 },
+          { id: 'demo-2', title: isAr ? 'تحسين جودة النوم واليقظة الذهنية' : 'Improve Sleep Quality & Mindfulness', timeframe: 'quarterly', progress: 40, total: 5, completed: 2 },
+          { id: 'demo-3', title: isAr ? 'إكمال دورة إدارة الأعمال الاستراتيجية' : 'Complete Strategic Business Management Course', timeframe: 'quarterly', progress: 80, total: 5, completed: 4 },
+          { id: 'demo-4', title: isAr ? 'بناء شبكة تواصل مهنية قوية' : 'Build a Strong Professional Network', timeframe: 'yearly', progress: 20, total: 5, completed: 1 }
+        ];
+        setGoals(demoGoalsList);
+        setIsUsingDemoGoals(true);
+      }
 
     } catch (error) {
       console.error("Error fetching profile:", error);
@@ -226,6 +283,53 @@ export function ProfilePage() {
     });
   };
 
+  const filteredGoals = goals.filter(g => timeframeFilter === 'all' || g.timeframe === timeframeFilter);
+
+  const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#3b82f6', '#8b5cf6'];
+
+  const ringData = filteredGoals.map((g, idx) => ({
+    name: g.title,
+    value: g.progress,
+    fill: COLORS[idx % COLORS.length],
+    fullName: g.title,
+    timeframe: g.timeframe === 'yearly' ? (isAr ? 'سنوي' : 'Annual') : (isAr ? 'ربع سنوي' : 'Quarterly')
+  }));
+
+  const barData = filteredGoals.map(g => ({
+    name: g.title.length > 20 ? g.title.substring(0, 20) + '...' : g.title,
+    fullName: g.title,
+    progress: g.progress,
+    timeframe: g.timeframe === 'yearly' ? (isAr ? 'سنوي' : 'Annual') : (isAr ? 'ربع سنوي' : 'Quarterly')
+  }));
+
+  const CustomTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const data = payload[0].payload;
+      return (
+        <div className="bg-bg-primary/95 border border-border p-3 rounded-xl shadow-xl backdrop-blur-md">
+          <p className="text-xs font-bold text-text-primary leading-tight max-w-[200px]">
+            {data.fullName || data.name}
+          </p>
+          <div className="flex items-center gap-2 mt-2">
+            <span 
+              className="w-2.5 h-2.5 rounded-full" 
+              style={{ backgroundColor: payload[0].fill || payload[0].color }} 
+            />
+            <p className="text-xs font-black text-accent">
+              {payload[0].value}% {isAr ? 'إنجاز' : 'Completed'}
+            </p>
+          </div>
+          {data.timeframe && (
+            <p className="text-[10px] text-text-secondary mt-1 font-bold">
+              {data.timeframe}
+            </p>
+          )}
+        </div>
+      );
+    }
+    return null;
+  };
+
   if (loading) {
     return (
       <div className="min-h-[400px] flex items-center justify-center">
@@ -285,7 +389,7 @@ export function ProfilePage() {
               >
                 {isAr ? 'تغيير الأفاتار' : 'Select Avatar'}
               </button>
-              <label className="flex-1 py-2.5 bg-accent hover:bg-accent-glow text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-accent/15 cursor-pointer text-center flex items-center justify-center gap-1.5">
+              <label className="flex-1 py-2.5 bg-accent hover:bg-accent/90 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-accent/15 cursor-pointer text-center flex items-center justify-center gap-1.5">
                 <Upload className="w-3.5 h-3.5" />
                 <span>{isAr ? 'رفع صورة' : 'Upload Image'}</span>
                 <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
@@ -371,6 +475,196 @@ export function ProfilePage() {
               </div>
             </div>
           </div>
+
+          {/* Goals Strategy & Progress Visualization Card */}
+          <div className="glass-card p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Target className="w-5 h-5 text-accent" />
+                <h3 className="text-base font-bold font-display text-text-primary">
+                  {isAr ? 'مؤشرات تقدم الأهداف الاستراتيجية' : 'Strategic Goal Progress'}
+                </h3>
+              </div>
+            </div>
+
+            {/* Timeframe selector & chart type selector */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 p-1 bg-bg-secondary/40 rounded-xl border border-border/30">
+                <button
+                  type="button"
+                  onClick={() => setVizType('ring')}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    vizType === 'ring' 
+                      ? 'bg-accent text-white shadow-md shadow-accent/15' 
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <PieChartIcon className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'حلقي' : 'Ring'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVizType('bars')}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    vizType === 'bars' 
+                      ? 'bg-accent text-white shadow-md shadow-accent/15' 
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'أعمدة' : 'Bars'}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] font-black text-text-secondary uppercase tracking-wider">
+                  {isAr ? 'الفترة الزمنية:' : 'Timeframe:'}
+                </span>
+                <div className="flex gap-1">
+                  {[
+                    { key: 'all', label: isAr ? 'الكل' : 'All' },
+                    { key: 'quarterly', label: isAr ? 'ربع سنوي' : 'Q' },
+                    { key: 'yearly', label: isAr ? 'سنوي' : 'Y' }
+                  ].map(tab => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setTimeframeFilter(tab.key as any)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all ${
+                        timeframeFilter === tab.key 
+                          ? 'bg-accent/15 text-accent border-accent' 
+                          : 'bg-transparent border-transparent text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Real vs Demo badge banner */}
+            {isUsingDemoGoals && (
+              <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 space-y-2">
+                <div className="flex items-start gap-2">
+                  <div className="p-1 bg-amber-500/15 rounded-lg text-amber-500 mt-0.5 animate-pulse">
+                    <Flag className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-bold text-amber-400">
+                      {isAr ? 'أهداف توضيحية مقترحة' : 'Suggested Demo Goals'}
+                    </p>
+                    <p className="text-[10px] text-text-secondary leading-relaxed">
+                      {isAr ? 'لم تقم بإضافة أهداف ربع سنوية أو سنوية حتى الآن.' : 'You haven\'t set any quarterly or annual plans yet.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLocation('/plans')}
+                  className="w-full py-1.5 bg-amber-500 text-bg-primary hover:bg-amber-400 font-bold text-[10px] uppercase tracking-widest rounded-lg transition-all"
+                >
+                  {isAr ? 'أنشئ خطتك الأولى الآن 🎯' : 'Create Your Strategy Plan 🎯'}
+                </button>
+              </div>
+            )}
+
+            {filteredGoals.length === 0 ? (
+              <div className="py-8 text-center space-y-2">
+                <p className="text-xs text-text-secondary">
+                  {isAr ? 'لا توجد أهداف متطابقة مع هذا الفلتر.' : 'No goals matching this filter.'}
+                </p>
+              </div>
+            ) : (
+              <div className="relative">
+                {vizType === 'ring' ? (
+                  <div>
+                    <div className="flex items-center justify-center">
+                      <ResponsiveContainer width="100%" height={220}>
+                        <RadialBarChart 
+                          cx="50%" 
+                          cy="50%" 
+                          innerRadius="30%" 
+                          outerRadius="100%" 
+                          barSize={10} 
+                          data={ringData}
+                          startAngle={90}
+                          endAngle={-270}
+                        >
+                          <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
+                          <RadialBar
+                            minAngle={15}
+                            background={{ fill: 'rgba(255, 255, 255, 0.05)' }}
+                            clockWise
+                            dataKey="value"
+                            cornerRadius={5}
+                          />
+                          <RechartsTooltip content={<CustomTooltip />} />
+                        </RadialBarChart>
+                      </ResponsiveContainer>
+                    </div>
+
+                    {/* Custom Legend */}
+                    <div className="grid grid-cols-1 gap-2 mt-2 max-h-[160px] overflow-y-auto pr-1">
+                      {ringData.map((data, idx) => (
+                        <div key={idx} className="flex items-center justify-between text-xs font-medium bg-bg-secondary/20 p-2 rounded-xl border border-border/10">
+                          <div className="flex items-center gap-2 truncate flex-1">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: data.fill }} />
+                            <span className="text-text-primary truncate font-bold text-[11px]" title={data.fullName}>
+                              {data.fullName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                            <span className="text-[9px] font-bold text-text-secondary bg-bg-secondary px-1.5 py-0.5 rounded uppercase tracking-wider">
+                              {data.timeframe}
+                            </span>
+                            <span className="text-accent font-black text-[11px]">{data.value}%</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex items-center justify-center">
+                      <ResponsiveContainer width="100%" height={220}>
+                        <BarChart data={barData} layout="vertical" margin={{ left: -10, right: 10, top: 10, bottom: 5 }}>
+                          <XAxis type="number" domain={[0, 100]} tickLine={false} axisLine={false} tick={{ fill: '#94a3b8', fontSize: 9 }} />
+                          <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} tick={{ fill: '#94a3b8', fontSize: 9 }} width={80} />
+                          <RechartsTooltip content={<CustomTooltip />} />
+                          <Bar dataKey="progress" fill="#6366f1" radius={[0, 4, 4, 0]} barSize={12}>
+                            {barData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+
+                    {/* Simple List details */}
+                    <div className="space-y-2 mt-2 max-h-[160px] overflow-y-auto pr-1">
+                      {barData.map((data, idx) => (
+                        <div key={idx} className="flex items-center justify-between text-xs font-medium bg-bg-secondary/20 p-2 rounded-xl border border-border/10">
+                          <div className="flex items-center gap-2 truncate flex-1">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                            <span className="text-text-primary truncate font-bold text-[11px]" title={data.fullName}>
+                              {data.fullName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                            <span className="text-[9px] font-bold text-text-secondary bg-bg-secondary px-1.5 py-0.5 rounded uppercase tracking-wider">
+                              {data.timeframe}
+                            </span>
+                            <span className="text-accent font-black text-[11px]">{data.progress}%</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Column: Preferences form */}
@@ -455,7 +749,7 @@ export function ProfilePage() {
             {/* Life Areas Multichoice */}
             <div className="space-y-3 pt-2">
               <label className="text-xs font-bold text-text-secondary uppercase tracking-widest flex items-center gap-1.5">
-                <Brain className="w-4 h-4 text-emerald-500" />
+                <CoachIdeaIcon size={16} className="text-emerald-500" />
                 <span>{isAr ? 'مجالات التركيز والتطبيق' : 'Target Life Areas & Application'}</span>
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -498,7 +792,7 @@ export function ProfilePage() {
               <button 
                 type="submit"
                 disabled={saving}
-                className="px-8 py-3 bg-accent hover:bg-accent-glow text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-accent/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-8 py-3 bg-accent hover:bg-accent/90 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-accent/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {saving ? (
                   <>

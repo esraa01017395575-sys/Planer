@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Save, BrainCircuit, X, Sparkles, Loader2, ArrowRight } from 'lucide-react';
+import { Save, BrainCircuit, X, Loader2, ArrowRight } from 'lucide-react';
+import { SmartWandIcon } from '../ui/CoachIcons';
 import { Project, ProjectMilestone } from '../../types/projects';
 import { useAppContext } from '../../context/AppContext';
 
@@ -14,7 +15,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   onSave,
   onCancel
 }) => {
-  const { language } = useAppContext();
+  const { language, addNotification } = useAppContext();
   const isAr = language === 'ar';
 
   const [title, setTitle] = useState(initialData?.title || '');
@@ -51,7 +52,8 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   // AI Estimation
   const handleAIEstimate = async () => {
     if (!title.trim()) {
-      return alert(isAr ? "الرجاء إدخال اسم المشروع أولاً." : "Please fill in project title first.");
+      addNotification(isAr ? 'الرجاء إدخال اسم المشروع أولاً.' : 'Please fill in project title first.', 'error');
+      return;
     }
     setAiLoading(true);
 
@@ -210,7 +212,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <SmartWandIcon size={14} />
                     <span>{isAr ? 'خطط لي المشروع' : 'Plan with AI'}</span>
                   </>
                 )}

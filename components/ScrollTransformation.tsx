@@ -14,8 +14,6 @@ export const ScrollTransformation: React.FC<ScrollTransformationProps> = ({ lang
   const isAr = language === 'ar';
   const containerRef = useRef<HTMLDivElement>(null);
   const [interactiveProgress, setInteractiveProgress] = useState<number>(0);
-  const [isUsingSlider, setIsUsingSlider] = useState<boolean>(false);
-  const [hasTriggeredSuccess, setHasTriggeredSuccess] = useState<boolean>(false);
 
   // Simple math helper for linear interpolation
   const lirp = (progress: number, outMin: number, outMax: number) => {
@@ -25,16 +23,16 @@ export const ScrollTransformation: React.FC<ScrollTransformationProps> = ({ lang
   // Monitor real scroll progress of the section
   useEffect(() => {
     const handleScroll = () => {
-      if (isUsingSlider || !containerRef.current) return;
+      if (!containerRef.current) return;
       
       const rect = containerRef.current.getBoundingClientRect();
       const windowHeight = window.innerHeight;
       
       // Calculate how much of the element is scrolled through
-      // Start of effect: element enters middle of the viewport
-      // End of effect: element is near top of viewport
-      const startVisible = windowHeight * 0.85;
-      const endVisible = windowHeight * 0.15;
+      // Start of effect: element enters viewport (top is near 85% of screen height)
+      // End of effect: element centers or approaches the top of the viewport (top is near 10% of screen height)
+      const startVisible = windowHeight * 0.9;
+      const endVisible = windowHeight * 0.1;
       
       const currentPos = rect.top;
       const range = startVisible - endVisible;
@@ -45,41 +43,23 @@ export const ScrollTransformation: React.FC<ScrollTransformationProps> = ({ lang
       setInteractiveProgress(progress);
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
     window.addEventListener('resize', handleScroll);
+    
+    // Polling fallback to guarantee instant updates in all scroll containers and iframes
+    const scrollFallbackInterval = setInterval(handleScroll, 400);
     
     // Initial check
     setTimeout(handleScroll, 100);
 
     return () => {
-      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('scroll', handleScroll, { capture: true });
+      document.removeEventListener('scroll', handleScroll, { capture: true });
       window.removeEventListener('resize', handleScroll);
+      clearInterval(scrollFallbackInterval);
     };
-  }, [isUsingSlider]);
-
-  // Success sound trigger when fully organized
-  useEffect(() => {
-    if (interactiveProgress >= 0.98) {
-      if (!hasTriggeredSuccess) {
-        playLandingSound('success');
-        setHasTriggeredSuccess(true);
-      }
-    } else if (interactiveProgress < 0.8) {
-      setHasTriggeredSuccess(false);
-    }
-  }, [interactiveProgress, hasTriggeredSuccess, playLandingSound]);
-
-  // Handle manual interaction slider
-  const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setIsUsingSlider(true);
-    const val = parseFloat(e.target.value);
-    setInteractiveProgress(val);
-    
-    // Play a gentle ticking sound as things straighten out
-    if (Math.round(val * 20) % 3 === 0) {
-      playLandingSound('tick');
-    }
-  };
+  }, []);
 
   // Translations
   const t = {
@@ -198,45 +178,20 @@ export const ScrollTransformation: React.FC<ScrollTransformationProps> = ({ lang
 
       <div className="glass-card border border-border/55 rounded-[2.5rem] bg-bg-card/40 shadow-2xl p-6 md:p-10 relative overflow-hidden z-10">
         
-        {/* Dynamic Controls Header */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 border-b border-border/20 pb-6 mb-8">
-          <div className="w-full md:w-auto space-y-1">
-            <label className="text-xs font-bold text-text-secondary block flex items-center gap-1.5">
-              <Zap size={14} className="text-amber-400 animate-pulse" />
-              <span>{t.sliderLabel}</span>
-            </label>
-            <div className="flex items-center gap-3 w-full max-w-md">
-              <span className="text-[10px] font-mono text-rose-500 font-bold uppercase">{isAr ? "فوضى" : "Chaos"}</span>
-              <input 
-                type="range" 
-                min="0" 
-                max="1" 
-                step="0.01" 
-                value={interactiveProgress}
-                onChange={handleSliderChange}
-                className="accent-accent flex-1 h-1.5 rounded-full bg-border/40 cursor-pointer transition-all duration-150 relative z-20"
-              />
-              <span className="text-[10px] font-mono text-accent font-bold uppercase">{isAr ? "انضباط" : "Flow"}</span>
-            </div>
-          </div>
-
+        {/* Scroll Driven Progression Header */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-border/20 pb-6 mb-8">
           <div className="flex items-center gap-2">
-            {isUsingSlider && (
-              <button 
-                onClick={() => {
-                  setIsUsingSlider(false);
-                  playLandingSound('chime');
-                }}
-                className="text-[10px] font-mono bg-bg-secondary hover:bg-bg-secondary/80 text-text-secondary hover:text-text-primary px-3 py-1.5 rounded-full border border-border/15 transition-all cursor-pointer"
-              >
-                {t.resetButton}
-              </button>
-            )}
-            
-            <div className="hidden sm:flex items-center gap-1 bg-bg-secondary/40 border border-border/15 rounded-full px-3 py-1 text-[11px] font-mono font-bold text-text-secondary">
-              <span className="text-accent">Progress:</span>
-              <span>{Math.round(interactiveProgress * 100)}%</span>
-            </div>
+            <div className="w-2.5 h-2.5 rounded-full bg-accent animate-pulse" />
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-text-secondary">
+              {isAr ? "محاكاة التدفق والترتيب التلقائية" : "AUTOMATED FLOW STATE TRACKER"}
+            </span>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-bold text-text-secondary bg-bg-secondary/60 px-3 py-1 rounded-full border border-border/15">
+              {isAr ? "مستوى الترتيب والتنظيم: " : "Organization: "}
+              <span className="text-accent">{Math.round(interactiveProgress * 100)}%</span>
+            </span>
           </div>
         </div>
 

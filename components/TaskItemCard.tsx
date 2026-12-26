@@ -10,9 +10,9 @@ import {
   RotateCcw,
   Play,
   MoreHorizontal,
-  Sparkles,
   Trash2,
 } from "lucide-react";
+import { SmartWandIcon } from "./ui/CoachIcons";
 import { format, parseISO } from "date-fns";
 import { formatTime12h } from "../lib/utils";
 import { Draggable } from "@hello-pangea/dnd";
@@ -25,6 +25,27 @@ import {
 } from "../lib/hooks";
 
 const DraggableAny = Draggable as any;
+
+const PASTEL_COLORS = [
+  { bg: 'bg-blue-50/80 dark:bg-blue-950/25 border-l-blue-400 dark:border-l-blue-500', hover: 'hover:bg-blue-100/90 dark:hover:bg-blue-950/35 border-blue-200 dark:border-blue-900/40' },
+  { bg: 'bg-amber-50/80 dark:bg-amber-950/25 border-l-amber-400 dark:border-l-amber-500', hover: 'hover:bg-amber-100/90 dark:hover:bg-amber-950/35 border-amber-200 dark:border-amber-900/40' },
+  { bg: 'bg-rose-50/80 dark:bg-rose-950/25 border-l-rose-400 dark:border-l-rose-500', hover: 'hover:bg-rose-100/90 dark:hover:bg-rose-950/35 border-rose-200 dark:border-rose-900/40' },
+  { bg: 'bg-purple-50/80 dark:bg-purple-950/25 border-l-purple-400 dark:border-l-purple-500', hover: 'hover:bg-purple-100/90 dark:hover:bg-purple-950/35 border-purple-200 dark:border-purple-900/40' },
+  { bg: 'bg-emerald-50/80 dark:bg-emerald-950/25 border-l-emerald-400 dark:border-l-emerald-500', hover: 'hover:bg-emerald-100/90 dark:hover:bg-emerald-950/35 border-emerald-200 dark:border-emerald-900/40' },
+  { bg: 'bg-indigo-50/80 dark:bg-indigo-950/25 border-l-indigo-400 dark:border-l-indigo-500', hover: 'hover:bg-indigo-100/90 dark:hover:bg-indigo-950/35 border-indigo-200 dark:border-indigo-900/40' },
+  { bg: 'bg-teal-50/80 dark:bg-teal-950/25 border-l-teal-400 dark:border-l-teal-500', hover: 'hover:bg-teal-100/90 dark:hover:bg-teal-950/35 border-teal-200 dark:border-teal-900/40' },
+  { bg: 'bg-sky-50/80 dark:bg-sky-950/25 border-l-sky-400 dark:border-l-sky-500', hover: 'hover:bg-sky-100/90 dark:hover:bg-sky-950/35 border-sky-200 dark:border-sky-900/40' }
+];
+
+const getPastelColor = (id: string | number) => {
+  const strId = String(id || '');
+  let hash = 0;
+  for (let i = 0; i < strId.length; i++) {
+    hash = strId.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % PASTEL_COLORS.length;
+  return PASTEL_COLORS[index];
+};
 
 interface TaskItemCardProps {
   task: any;
@@ -47,7 +68,7 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
   projectMap,
   onToggleSubtask,
 }) => {
-  const { t, language, addNotification } = useAppContext();
+  const { t, language, addNotification, requestConfirm } = useAppContext();
   const [, setLocation] = useLocation();
   const [showAllSubtasks, setShowAllSubtasks] = useState(false);
   const { data: favoritesData, refetch: refetchFavorites } = useGetFavorites();
@@ -104,12 +125,18 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
           <motion.div
             onClick={() => onEdit(task)}
             whileHover={{ y: -4, scale: 1.01 }}
-            className={`glass-card p-5 border-l-[6px] transition-all duration-300 relative overflow-hidden group/card ${
+            className={`p-4.5 rounded-[1.25rem] border border-border/45 border-l-[6px] transition-all duration-300 relative overflow-hidden group/card shadow-sm ${
+              getPastelColor(task.id).bg
+            } ${
+              getPastelColor(task.id).hover
+            } ${
               isDoingStatus
-                ? "border-orange-500 shadow-lg shadow-orange-500/5 ring-1 ring-orange-500/20"
-                : isDoneStatus
-                ? "border-emerald-500 opacity-60"
-                : "border-gray-200"
+                ? "ring-2 ring-orange-500 shadow-lg shadow-orange-500/10"
+                : ""
+            } ${
+              isDoneStatus
+                ? "opacity-60 saturate-50"
+                : "opacity-100"
             }`}
           >
             <div className="flex items-center justify-between mb-3">
@@ -124,7 +151,7 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
                   }`}
                 />
                 <h3
-                  className={`text-base font-bold text-text-primary leading-snug group-hover/card:text-accent transition-colors truncate ${
+                  className={`text-base font-bold text-text-primary leading-snug group-hover/card:text-accent transition-colors break-words flex-1 ${
                     isDoneStatus ? "line-through opacity-50" : ""
                   }`}
                 >
@@ -143,7 +170,7 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
                   className="p-1 text-text-secondary hover:text-accent transition-colors"
                   title={language === "ar" ? "كيفية التنفيذ بأفضل طريقة (ذكاء اصطناعي)" : "How to do this task in the best way (AI)"}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-accent animate-pulse" />
+                  <SmartWandIcon size={14} className="text-accent animate-pulse" />
                 </button>
                 <button
                   onClick={handleToggleFavorite}
@@ -352,13 +379,18 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        const confirmDelete = confirm(
-                          language === "ar"
-                            ? "هل أنت متأكد من حذف هذه المهمة الملغاة نهائياً؟"
-                            : "Are you sure you want to delete this cancelled task permanently?"
-                        );
+                        const confirmDelete = await requestConfirm({
+                          title: language === 'ar' ? 'حذف المهمة الملغاة' : 'Delete cancelled task',
+                          message:
+                            language === 'ar'
+                              ? 'هل أنت متأكد من حذف هذه المهمة الملغاة نهائياً؟'
+                              : 'Are you sure you want to delete this cancelled task permanently?',
+                          confirmText: language === 'ar' ? 'حذف' : 'Delete',
+                          cancelText: language === 'ar' ? 'إلغاء' : 'Cancel',
+                          danger: true,
+                        });
                         if (!confirmDelete) return;
 
                         deleteTask(

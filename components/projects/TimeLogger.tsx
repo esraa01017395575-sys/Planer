@@ -17,7 +17,7 @@ interface TimeLoggerProps {
 }
 
 export const TimeLogger: React.FC<TimeLoggerProps> = ({ project, onLogTime }) => {
-  const { language } = useAppContext();
+  const { language, addNotification } = useAppContext();
   const isAr = language === 'ar';
 
   const [hours, setHours] = useState('1');
@@ -41,7 +41,8 @@ export const TimeLogger: React.FC<TimeLoggerProps> = ({ project, onLogTime }) =>
   const handleSave = () => {
     const calculatedMinutes = (Number(hours) || 0) * 60 + (Number(minutes) || 0);
     if (calculatedMinutes <= 0) {
-      return alert(isAr ? "الرجاء إدخال وقت صحيح." : "Please provide a valid duration.");
+      addNotification(isAr ? 'الرجاء إدخال وقت صحيح.' : 'Please provide a valid duration.', 'error');
+      return;
     }
 
     onLogTime({

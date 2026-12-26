@@ -11,6 +11,7 @@ import { Chat } from './pages/Chat';
 import { Settings } from './pages/Settings';
 import { Plans } from './pages/Plans';
 import { Favorites } from './pages/Favorites';
+import { Insights } from './pages/Insights';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import AuthPage from './pages/AuthPage';
@@ -19,6 +20,7 @@ import LandingPage from './pages/LandingPage';
 import { TermsPage } from './pages/TermsPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { PomodoroPage } from './pages/PomodoroPage';
+import { CalendarPage } from './pages/CalendarPage';
 import { AppShell } from './components/layout/AppShell';
 import './index.css';
 
@@ -126,6 +128,14 @@ const App = () => {
             )}
           </Route>
 
+          <Route path="/calendar">
+            {!session ? <Redirect to="/auth" /> : (
+              <AppShell>
+                <CalendarPage />
+              </AppShell>
+            )}
+          </Route>
+
           <Route path="/projects">
             {!session ? <Redirect to="/auth" /> : (
               <AppShell>
@@ -158,12 +168,24 @@ const App = () => {
             )}
           </Route>
 
+          <Route path="/insight">
+            {!session ? <Redirect to="/auth" /> : (
+              <AppShell>
+                <Insights />
+              </AppShell>
+            )}
+          </Route>
+
           <Route path="/settings">
             {!session ? <Redirect to="/auth" /> : <AppShell><Settings /></AppShell>}
           </Route>
 
           <Route path="/myprofile">
             {!session ? <Redirect to="/auth" /> : <AppShell><ProfilePage /></AppShell>}
+          </Route>
+
+          <Route path="/pomodoro">
+            {() => !session ? <Redirect to="/auth" /> : <PomodoroPage params={{ taskId: '' }} />}
           </Route>
 
           <Route path="/pomodoro/:taskId">
@@ -178,8 +200,12 @@ const App = () => {
             <PrivacyPage />
           </Route>
 
-          <Route path="/">
+          <Route path="/home">
             {session ? <Redirect to="/dashboard" /> : <LandingPage />}
+          </Route>
+
+          <Route path="/">
+            {session ? <Redirect to="/dashboard" /> : <Redirect to="/home" />}
           </Route>
 
           <Route>

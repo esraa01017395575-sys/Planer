@@ -598,7 +598,7 @@ export const useGetUserXP = () => {
 };
 
 export const useGetProfile = () => {
-  const [data, setData] = useState<{ id: string; email: string; name: string } | null>(null);
+  const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchProfile = async () => {
@@ -627,6 +627,7 @@ export const useGetProfile = () => {
         id: user.id,
         email: user.email || userRow?.email || lifeRow?.email || '',
         name: userRow?.name || lifeRow?.name || 'Israa',
+        avatar_url: userRow?.avatar_url || lifeRow?.avatar_url || '',
         wake_time: lifeRow?.wake_time || '07:00:00',
         sleep_time: lifeRow?.sleep_time || '23:00:00',
         energy_peak: lifeRow?.energy_peak || 'morning'
@@ -774,7 +775,11 @@ export const useGetGoals = () => {
       if (error) {
         console.error('Error fetching goals:', error);
       } else {
-        setData(goals || []);
+        const mappedGoals = (goals || []).map(g => ({
+          ...g,
+          category: g.category || g.metadata?.category || 'personal'
+        }));
+        setData(mappedGoals);
       }
     } catch (err) {
       console.error('Unexpected error in fetchGoals:', err);
@@ -799,15 +804,31 @@ export const useCreateGoal = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('User not found');
 
-      const { data: insertedData, error } = await supabase.from('goals').insert({
+      let { data: insertedData, error } = await supabase.from('goals').insert({
         ...data,
         user_id: user.id,
         created_at: new Date().toISOString()
       }).select().single();
 
+      if (error && (error.code === '42703' || error.message?.toLowerCase().includes('category'))) {
+        console.warn('Category column missing from goals table, retrying without category...');
+        const { category, ...restData } = data;
+        const retry = await supabase.from('goals').insert({
+          ...restData,
+          metadata: { ...(restData.metadata || {}), category },
+          user_id: user.id,
+          created_at: new Date().toISOString()
+        }).select().single();
+        insertedData = retry.data;
+        error = retry.error;
+      }
+
       if (error) throw error;
       if (options?.onSuccess && typeof options.onSuccess === 'function') {
-        (options.onSuccess as any)(insertedData);
+        (options.onSuccess as any)({
+          ...insertedData,
+          category: insertedData?.category || insertedData?.metadata?.category || data.category || 'personal'
+        });
       }
     } catch (err: any) {
       console.error('Create Goal Error:', err);
@@ -828,9 +849,9 @@ export const useGetPlanMilestones = (planId: string) => {
     if (!planId) return;
     if (!silent && data.length === 0) setLoading(true);
     const { data: milestones, error } = await supabase
-      .from('plan_milestones')
+      .from('milestones')
       .select('*')
-      .eq('plan_id', planId)
+      .eq('goal_id', planId)
       .order('order_index', { ascending: true });
 
     if (!error) setData(milestones || []);
@@ -849,7 +870,17 @@ export const useCreateMilestone = () => {
   const createMilestone = async (data: any) => {
     setIsPending(true);
     try {
-      const { error } = await supabase.from('plan_milestones').insert(data);
+      // Map properties if any mismatch happens
+      const cleanedData = { ...data };
+      if (cleanedData.plan_id && !cleanedData.goal_id) {
+        cleanedData.goal_id = cleanedData.plan_id;
+        delete cleanedData.plan_id;
+      }
+      if (cleanedData.description && !cleanedData.discription) {
+        cleanedData.discription = cleanedData.description;
+        delete cleanedData.description;
+      }
+      const { error } = await supabase.from('milestones').insert(cleanedData);
       if (error) throw error;
     } finally {
       setIsPending(false);
@@ -863,13 +894,27 @@ export const useUpdateGoal = () => {
   const updateGoal = async ({ id, data }: { id: string, data: any }, options?: { onSuccess?: () => void, onError?: (error: any) => void }) => {
     setIsPending(true);
     try {
-      const { error } = await supabase
+      let { error } = await supabase
         .from('goals')
         .update({
           ...data,
           updated_at: new Date().toISOString()
         })
         .eq('id', id);
+
+      if (error && (error.code === '42703' || error.message?.toLowerCase().includes('category'))) {
+        console.warn('Category column missing from goals table, retrying without category...');
+        const { category, ...restData } = data;
+        const retry = await supabase
+          .from('goals')
+          .update({
+            ...restData,
+            metadata: { ...(restData.metadata || {}), category },
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', id);
+        error = retry.error;
+      }
 
       if (error) throw error;
       if (options?.onSuccess) options.onSuccess();
@@ -889,6 +934,25 @@ export const useDeleteGoal = () => {
   const deleteGoal = async ({ id }: { id: string }, options?: { onSuccess?: () => void, onError?: (error: any) => void }) => {
     setIsPending(true);
     try {
+      // 1. Find all tasks linked to this goal/plan
+      const { data: linkedTasks } = await supabase.from('tasks').select('id').eq('goal_id', id);
+      const taskIds = linkedTasks?.map(t => t.id) || [];
+      
+      if (taskIds.length > 0) {
+        // Delete daily_schedule entries linked to these tasks
+        await supabase.from('daily_schedule').delete().in('task_id', taskIds);
+        // Delete subtasks linked to these tasks
+        await supabase.from('subtasks').delete().in('task_id', taskIds);
+        // Delete task_attachments linked to these tasks
+        await supabase.from('task_attachments').delete().in('task_id', taskIds);
+        // Delete tasks
+        await supabase.from('tasks').delete().eq('goal_id', id);
+      }
+
+      // 2. Delete milestones of this goal
+      await supabase.from('milestones').delete().eq('goal_id', id);
+
+      // 3. Delete the goal/plan itself
       const { error } = await supabase
         .from('goals')
         .delete()
@@ -1398,34 +1462,85 @@ export const useSaveChatMessage = () => {
   return { mutate: saveMessage };
 };
 
+const readLocalNotifications = (): any[] => {
+  try {
+    const raw = localStorage.getItem('local_notifications');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
 export const useGetNotifications = () => {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchNotifications = async () => {
-    setLoading(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+    try {
+      const localItems = readLocalNotifications();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) {
+        setData(localItems);
+        setLoading(false);
+        return;
+      }
 
-    const { data: notifications, error } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false });
+      const { data: notifications, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(50);
 
-    if (!error && notifications) {
-      // Map 'body' database field to 'message' for frontend rendering compatibility
-      const mapped = notifications.map((n: any) => ({
-        ...n,
-        message: n.message || n.body || ''
-      }));
-      setData(mapped);
+      if (error) {
+        console.warn('Error fetching notifications from Supabase:', error.message);
+        setData(localItems);
+      } else {
+        const mapped = (notifications || []).map((n: any) => ({
+          ...n,
+          message: n.message || n.body || '',
+        }));
+        const combined = [...mapped, ...localItems].sort(
+          (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime(),
+        );
+        setData(combined);
+      }
+    } catch (err) {
+      console.warn('Unexpected error fetching notifications:', err);
+      setData(readLocalNotifications());
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
     fetchNotifications();
+    const onUpdated = () => fetchNotifications();
+    window.addEventListener('notifications:updated', onUpdated);
+
+    const interval = setInterval(fetchNotifications, 30_000);
+
+    const { data: authSub } = supabase.auth.onAuthStateChange(() => {
+      fetchNotifications();
+    });
+
+    const channel = supabase
+      .channel('notifications-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications' },
+        () => fetchNotifications(),
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener('notifications:updated', onUpdated);
+      clearInterval(interval);
+      authSub?.subscription?.unsubscribe();
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   return { data, loading, refetch: fetchNotifications };
@@ -1433,14 +1548,36 @@ export const useGetNotifications = () => {
 
 export const useMarkNotificationRead = () => {
   const markRead = async (id: string) => {
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    if (String(id).startsWith('local_')) {
+      try {
+        const updated = readLocalNotifications().map((n) =>
+          n.id === id ? { ...n, is_read: true } : n,
+        );
+        localStorage.setItem('local_notifications', JSON.stringify(updated));
+        window.dispatchEvent(new CustomEvent('notifications:updated'));
+      } catch {}
+      return;
+    }
+    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    if (error) console.warn('Failed to mark notification read:', error.message);
+    window.dispatchEvent(new CustomEvent('notifications:updated'));
   };
   return { mutate: markRead };
 };
 
 export const useDeleteNotification = () => {
   const deleteNotif = async (id: string) => {
-    await supabase.from('notifications').delete().eq('id', id);
+    if (String(id).startsWith('local_')) {
+      try {
+        const updated = readLocalNotifications().filter((n) => n.id !== id);
+        localStorage.setItem('local_notifications', JSON.stringify(updated));
+        window.dispatchEvent(new CustomEvent('notifications:updated'));
+      } catch {}
+      return;
+    }
+    const { error } = await supabase.from('notifications').delete().eq('id', id);
+    if (error) console.warn('Failed to delete notification:', error.message);
+    window.dispatchEvent(new CustomEvent('notifications:updated'));
   };
   return { mutate: deleteNotif };
 };
@@ -1465,3 +1602,515 @@ export const useGetHabitLogs = (habitId: string) => {
 
   return { data, loading };
 };
+
+export interface DailyTrackerData {
+  date: string;
+  water_glasses: number;
+  water_goal: number;
+  mood: string | null;
+  energy: number;
+  sleep_hours: number;
+}
+
+const readLocalDailyTracker = (dateKey: string): DailyTrackerData => {
+  let water = 0;
+  let waterGoal = 8;
+  let mood: string | null = null;
+  let energy = 0;
+  let sleep = 8;
+  try {
+    const w = localStorage.getItem(`mood_water_${dateKey}`);
+    if (w !== null) water = Math.max(0, parseInt(w, 10) || 0);
+    const wg = localStorage.getItem('mood_water_goal');
+    if (wg !== null) waterGoal = Math.max(1, Math.min(20, parseInt(wg, 10) || 8));
+    const sl = localStorage.getItem(`mood_sleep_${dateKey}`);
+    if (sl !== null) {
+      const parsed = parseFloat(sl);
+      if (!Number.isNaN(parsed)) sleep = Math.max(4, Math.min(12, parsed));
+    }
+    const ch = localStorage.getItem(`mood_checkin_${dateKey}`);
+    if (ch) {
+      const parsed = JSON.parse(ch);
+      if (parsed?.mood) mood = String(parsed.mood);
+      if (typeof parsed?.energy === 'number') energy = Math.max(0, Math.min(5, parsed.energy));
+    }
+  } catch {}
+  return {
+    date: dateKey,
+    water_glasses: water,
+    water_goal: waterGoal,
+    mood,
+    energy,
+    sleep_hours: sleep,
+  };
+};
+
+const writeLocalDailyTracker = (data: DailyTrackerData) => {
+  try {
+    localStorage.setItem(`mood_water_${data.date}`, String(data.water_glasses));
+    localStorage.setItem('mood_water_goal', String(data.water_goal));
+    localStorage.setItem(`mood_sleep_${data.date}`, String(data.sleep_hours));
+    localStorage.setItem(`mood_checkin_${data.date}`, JSON.stringify({ mood: data.mood || '', energy: data.energy }));
+  } catch {}
+};
+
+export const useDailyTracker = (dateKey: string) => {
+  const [tracker, setTracker] = useState<DailyTrackerData>(() => readLocalDailyTracker(dateKey));
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const localInitial = readLocalDailyTracker(dateKey);
+    setTracker(localInitial);
+
+    const fetchTracker = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (!user || !active) {
+          if (active) setLoading(false);
+          return;
+        }
+        const { data, error } = await supabase
+          .from('daily_trackers')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('date', dateKey)
+          .maybeSingle();
+
+        if (!error && data && active) {
+          const merged: DailyTrackerData = {
+            date: dateKey,
+            water_glasses: typeof data.water_glasses === 'number' ? data.water_glasses : localInitial.water_glasses,
+            water_goal: typeof data.water_goal === 'number' && data.water_goal > 0 ? data.water_goal : localInitial.water_goal,
+            mood: data.mood ?? localInitial.mood,
+            energy: typeof data.energy === 'number' ? data.energy : localInitial.energy,
+            sleep_hours: typeof data.sleep_hours === 'number' ? Number(data.sleep_hours) : localInitial.sleep_hours,
+          };
+          setTracker(merged);
+          writeLocalDailyTracker(merged);
+        }
+      } catch (err) {
+        console.warn('Error fetching daily_trackers:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    fetchTracker();
+
+    const handleSync = (e: Event) => {
+      const custom = e as CustomEvent<{ dateKey: string; data: DailyTrackerData }>;
+      if (custom.detail?.dateKey === dateKey && custom.detail?.data) {
+        setTracker(custom.detail.data);
+      }
+    };
+    window.addEventListener('daily_tracker:updated', handleSync);
+    return () => {
+      active = false;
+      window.removeEventListener('daily_tracker:updated', handleSync);
+    };
+  }, [dateKey]);
+
+  const updateTracker = async (patch: Partial<Omit<DailyTrackerData, 'date'>>) => {
+    const next: DailyTrackerData = {
+      ...readLocalDailyTracker(dateKey),
+      ...patch,
+      date: dateKey,
+    };
+    setTracker(next);
+    writeLocalDailyTracker(next);
+    window.dispatchEvent(new CustomEvent('daily_tracker:updated', { detail: { dateKey, data: next } }));
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return;
+
+      const { error } = await supabase.from('daily_trackers').upsert(
+        {
+          user_id: user.id,
+          date: dateKey,
+          water_glasses: next.water_glasses,
+          water_goal: next.water_goal,
+          mood: next.mood || null,
+          energy: next.energy,
+          sleep_hours: next.sleep_hours,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,date' },
+      );
+      if (error) {
+        console.warn('Failed to sync daily_trackers to Supabase:', error.message);
+      }
+    } catch (err) {
+      console.warn('Exception syncing daily_trackers:', err);
+    }
+  };
+
+  return { tracker, loading, updateTracker };
+};
+
+export interface BookRecord {
+  id: string;
+  title: string;
+  author?: string;
+  pagesRead: number;
+  totalPages: number;
+  color: string;
+  status: 'reading' | 'finished';
+  finishedAt?: string | null;
+}
+
+const mapDbBook = (b: any): BookRecord => ({
+  id: String(b.id),
+  title: String(b.title || 'Book'),
+  author: b.author || undefined,
+  pagesRead: Number(b.pages_read ?? b.pagesRead ?? 0),
+  totalPages: Math.max(1, Number(b.total_pages ?? b.totalPages ?? 250)),
+  color: String(b.color || '#4e7496'),
+  status: b.status === 'finished' ? 'finished' : 'reading',
+  finishedAt: b.finished_at || null,
+});
+
+const readLocalBooks = (): BookRecord[] => {
+  try {
+    const saved = localStorage.getItem('mood_library_books');
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed.map(mapDbBook) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeLocalBooks = (books: BookRecord[]) => {
+  try {
+    localStorage.setItem('mood_library_books', JSON.stringify(books));
+  } catch {}
+};
+
+export const useBooks = () => {
+  const [books, setBooks] = useState<BookRecord[]>(() => readLocalBooks());
+  const [loading, setLoading] = useState(true);
+
+  const fetchBooks = async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('books')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        const mapped = data.map(mapDbBook);
+        setBooks(mapped);
+        writeLocalBooks(mapped);
+      } else if (error) {
+        console.warn('Error fetching books from Supabase:', error.message);
+      }
+    } catch (err) {
+      console.warn('Exception fetching books:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBooks();
+    const onUpdated = () => setBooks(readLocalBooks());
+    window.addEventListener('books:updated', onUpdated);
+    return () => window.removeEventListener('books:updated', onUpdated);
+  }, []);
+
+  const addBook = async (input: { title: string; author?: string; totalPages: number; color: string }) => {
+    const tempId = `temp_${Date.now()}`;
+    const optimistic: BookRecord = {
+      id: tempId,
+      title: input.title,
+      author: input.author,
+      pagesRead: 0,
+      totalPages: Math.max(1, input.totalPages),
+      color: input.color,
+      status: 'reading',
+      finishedAt: null,
+    };
+    const nextList = [optimistic, ...books];
+    setBooks(nextList);
+    writeLocalBooks(nextList);
+    window.dispatchEvent(new CustomEvent('books:updated'));
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return optimistic;
+
+      const { data, error } = await supabase
+        .from('books')
+        .insert({
+          user_id: user.id,
+          title: input.title,
+          author: input.author || null,
+          pages_read: 0,
+          total_pages: Math.max(1, input.totalPages),
+          status: 'reading',
+          color: input.color,
+          finished_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .select()
+        .single();
+
+      if (!error && data) {
+        const savedBook = mapDbBook(data);
+        setBooks((prev) => {
+          const synced = prev.map((b) => (b.id === tempId ? savedBook : b));
+          writeLocalBooks(synced);
+          return synced;
+        });
+        window.dispatchEvent(new CustomEvent('books:updated'));
+        return savedBook;
+      }
+      if (error) console.warn('Failed to insert book in Supabase:', error.message);
+    } catch (err) {
+      console.warn('Exception inserting book:', err);
+    }
+    return optimistic;
+  };
+
+  const updateBook = async (bookId: string, pagesRead: number) => {
+    let targetBook: BookRecord | undefined;
+    setBooks((prev) => {
+      const updated = prev.map((b) => {
+        if (b.id !== bookId) return b;
+        const clamped = Math.max(0, Math.min(b.totalPages, pagesRead));
+        const isFinished = clamped >= b.totalPages;
+        targetBook = {
+          ...b,
+          pagesRead: clamped,
+          status: isFinished ? 'finished' : 'reading',
+          finishedAt: isFinished ? (b.finishedAt || new Date().toISOString()) : null,
+        };
+        return targetBook;
+      });
+      writeLocalBooks(updated);
+      return updated;
+    });
+    window.dispatchEvent(new CustomEvent('books:updated'));
+
+    if (!targetBook || String(bookId).startsWith('temp_')) return;
+    try {
+      const { error } = await supabase
+        .from('books')
+        .update({
+          pages_read: targetBook.pagesRead,
+          status: targetBook.status,
+          finished_at: targetBook.finishedAt,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', bookId);
+      if (error) console.warn('Failed to update book in Supabase:', error.message);
+    } catch (err) {
+      console.warn('Exception updating book:', err);
+    }
+  };
+
+  const deleteBook = async (bookId: string) => {
+    setBooks((prev) => {
+      const filtered = prev.filter((b) => b.id !== bookId);
+      writeLocalBooks(filtered);
+      return filtered;
+    });
+    window.dispatchEvent(new CustomEvent('books:updated'));
+
+    if (String(bookId).startsWith('temp_')) return;
+    try {
+      const { error } = await supabase.from('books').delete().eq('id', bookId);
+      if (error) console.warn('Failed to delete book in Supabase:', error.message);
+    } catch (err) {
+      console.warn('Exception deleting book:', err);
+    }
+  };
+
+  return { books, loading, addBook, updateBook, deleteBook, refetch: fetchBooks };
+};
+
+export interface CalendarEventRecord {
+  id: string;
+  title: string;
+  date: string;
+  startHour: number;
+  durationHours: number;
+  color: string;
+  allDay?: boolean;
+  isTask?: boolean;
+}
+
+const mapDbEvent = (e: any): CalendarEventRecord => ({
+  id: String(e.id),
+  title: String(e.title || ''),
+  date: String(e.date || '').slice(0, 10),
+  startHour: Number(e.start_hour ?? e.startHour ?? 10),
+  durationHours: Number(e.duration_hours ?? e.durationHours ?? 1),
+  color: String(e.color || '#8e6b4f'),
+  allDay: Boolean(e.all_day ?? e.allDay ?? false),
+});
+
+const readLocalEvents = (): CalendarEventRecord[] => {
+  try {
+    const saved = localStorage.getItem('mood_calendar_events');
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed.map(mapDbEvent) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeLocalEvents = (events: CalendarEventRecord[]) => {
+  try {
+    localStorage.setItem('mood_calendar_events', JSON.stringify(events));
+  } catch {}
+};
+
+export const useCalendarEvents = () => {
+  const [events, setEvents] = useState<CalendarEventRecord[]>(() => readLocalEvents());
+  const [loading, setLoading] = useState(true);
+
+  const fetchEvents = async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('calendar_events')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('date', { ascending: true })
+        .order('start_hour', { ascending: true });
+
+      if (!error && Array.isArray(data)) {
+        const mapped = data.map(mapDbEvent);
+        setEvents(mapped);
+        writeLocalEvents(mapped);
+      } else if (error) {
+        console.warn('Error fetching calendar_events:', error.message);
+      }
+    } catch (err) {
+      console.warn('Exception fetching calendar_events:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchEvents();
+  }, []);
+
+  const createEvent = async (input: Omit<CalendarEventRecord, 'id' | 'isTask'>) => {
+    const tempId = `temp_ev_${Date.now()}`;
+    const optimistic: CalendarEventRecord = { ...input, id: tempId };
+    setEvents((prev) => {
+      const next = [...prev, optimistic];
+      writeLocalEvents(next);
+      return next;
+    });
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return optimistic;
+
+      const { data, error } = await supabase
+        .from('calendar_events')
+        .insert({
+          user_id: user.id,
+          title: input.title,
+          date: input.date,
+          start_hour: input.startHour,
+          duration_hours: input.durationHours,
+          color: input.color,
+          all_day: Boolean(input.allDay),
+          updated_at: new Date().toISOString(),
+        })
+        .select()
+        .single();
+
+      if (!error && data) {
+        const saved = mapDbEvent(data);
+        setEvents((prev) => {
+          const synced = prev.map((ev) => (ev.id === tempId ? saved : ev));
+          writeLocalEvents(synced);
+          return synced;
+        });
+        return saved;
+      }
+      if (error) console.warn('Failed to create calendar_event:', error.message);
+    } catch (err) {
+      console.warn('Exception creating calendar_event:', err);
+    }
+    return optimistic;
+  };
+
+  const updateEvent = async (id: string, patch: Partial<Omit<CalendarEventRecord, 'id' | 'isTask'>>) => {
+    let nextObj: CalendarEventRecord | undefined;
+    setEvents((prev) => {
+      const next = prev.map((ev) => {
+        if (ev.id !== id) return ev;
+        nextObj = { ...ev, ...patch };
+        return nextObj;
+      });
+      writeLocalEvents(next);
+      return next;
+    });
+
+    if (!nextObj || String(id).startsWith('temp_')) return;
+    try {
+      const { error } = await supabase
+        .from('calendar_events')
+        .update({
+          title: nextObj.title,
+          date: nextObj.date,
+          start_hour: nextObj.startHour,
+          duration_hours: nextObj.durationHours,
+          color: nextObj.color,
+          all_day: Boolean(nextObj.allDay),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id);
+      if (error) console.warn('Failed to update calendar_event:', error.message);
+    } catch (err) {
+      console.warn('Exception updating calendar_event:', err);
+    }
+  };
+
+  const deleteEvent = async (id: string) => {
+    setEvents((prev) => {
+      const next = prev.filter((ev) => ev.id !== id);
+      writeLocalEvents(next);
+      return next;
+    });
+
+    if (String(id).startsWith('temp_')) return;
+    try {
+      const { error } = await supabase.from('calendar_events').delete().eq('id', id);
+      if (error) console.warn('Failed to delete calendar_event:', error.message);
+    } catch (err) {
+      console.warn('Exception deleting calendar_event:', err);
+    }
+  };
+
+  return { events, loading, createEvent, updateEvent, deleteEvent, refetch: fetchEvents };
+};
+

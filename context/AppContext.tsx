@@ -1,9 +1,98 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../lib/supabase';
 
-type Theme = 'midnight' | 'aurora' | 'solar';
-type Mode = 'dark' | 'light';
+export type Theme = 'teal' | 'midnight' | 'aurora' | 'solar' | 'blush' | 'ocean' | 'lavender' | 'winter';
+export type Mode = 'dark' | 'light';
+export type MoodPreset = 'classic' | 'mood-1' | 'mood-2';
 type Language = 'en' | 'ar';
+
+export interface MoodPresetMeta {
+  id: MoodPreset;
+  label: string;
+  nameEn: string;
+  nameAr: string;
+  descEn: string;
+  descAr: string;
+  vibeTagEn: string;
+  vibeTagAr: string;
+  lightBg: string;
+  lightCard: string;
+  lightAccent: string;
+  darkBg: string;
+  darkCard: string;
+  darkAccent: string;
+}
+
+export const COLOR_PALETTES_META: { id: Theme; nameEn: string; nameAr: string; lightColor: string; darkColor: string }[] = [
+  { id: 'teal', nameEn: 'Teal', nameAr: 'تركواز', lightColor: '#0d9488', darkColor: '#2dd4bf' },
+  { id: 'midnight', nameEn: 'Midnight', nameAr: 'بنفسجي', lightColor: '#7C5CFC', darkColor: '#9d84fd' },
+  { id: 'aurora', nameEn: 'Aurora', nameAr: 'أخضر', lightColor: '#00C896', darkColor: '#20d8a8' },
+  { id: 'solar', nameEn: 'Solar', nameAr: 'عنبر', lightColor: '#F5A623', darkColor: '#f7b84f' },
+  { id: 'blush', nameEn: 'Blush Rose', nameAr: 'وردي ناعم', lightColor: '#c46874', darkColor: '#e28d98' },
+  { id: 'ocean', nameEn: 'Ocean Sage', nameAr: 'محيط ومرمية', lightColor: '#357a7c', darkColor: '#69b8b9' },
+  { id: 'lavender', nameEn: 'Lavender', nameAr: 'لافندر', lightColor: '#7765b8', darkColor: '#a99be6' },
+  { id: 'winter', nameEn: 'Nordic Frost', nameAr: 'شتاء بارد', lightColor: '#456c8f', darkColor: '#88b5de' },
+];
+
+export const MOOD_PRESETS_META: MoodPresetMeta[] = [
+  {
+    id: 'classic',
+    label: 'Classic',
+    nameEn: 'Modern Workspace',
+    nameAr: 'مساحة عمل عصرية',
+    descEn: 'Sleek glass cards, crisp sans layout, and customizable accent colors',
+    descAr: 'تصميم عصري زجاجي سريع مع إمكانية تغيير لون التمييز من الإعدادات',
+    vibeTagEn: 'Glass · Bento',
+    vibeTagAr: 'زجاجي · عملي',
+    lightBg: '#f8f6f2',
+    lightCard: '#ffffff',
+    lightAccent: '#0d9488',
+    darkBg: '#0d0d0f',
+    darkCard: '#1a1a1e',
+    darkAccent: '#2dd4bf',
+  },
+  {
+    id: 'mood-1',
+    label: 'Mood 1',
+    nameEn: 'Botanical Garden',
+    nameAr: 'الحديقة الدافئة',
+    descEn: 'Illustrated meadow sky hero, linen cards, wooden bookshelf & orchard trackers',
+    descAr: 'بانر طبيعة وغيوم مرسوم، بطاقات كتان دافئة، رف كتب خشبي، وتصميم بستان هادئ',
+    vibeTagEn: 'Illustrated · Linen',
+    vibeTagAr: 'مرسوم · دافئ',
+    lightBg: '#f2ede3',
+    lightCard: '#fcfaf5',
+    lightAccent: '#8f6b47',
+    darkBg: '#171411',
+    darkCard: '#241f1a',
+    darkAccent: '#c89b6d',
+  },
+  {
+    id: 'mood-2',
+    label: 'Mood 2',
+    nameEn: 'Soft Journal',
+    nameAr: 'مفكرة ناعمة',
+    descEn: 'Dotted confetti canvas, editorial serif titles, circular progress rings & pastel covers',
+    descAr: 'خلفية منقطة ناعمة، عناوين سيريف أنيقة، حلقات تقدم دائرية، وأغلفة كتب باستيل',
+    vibeTagEn: 'Editorial · Rings',
+    vibeTagAr: 'تحريري · حلقات',
+    lightBg: '#fdf6f6',
+    lightCard: '#ffffff',
+    lightAccent: '#c96f7b',
+    darkBg: '#1a1214',
+    darkCard: '#261b1e',
+    darkAccent: '#e4939e',
+  },
+];
+
+export interface ConfirmOptions {
+  title?: string;
+  message: string;
+  confirmText?: string;
+  cancelText?: string;
+  danger?: boolean;
+}
 
 interface Notification {
   id: string;
@@ -15,11 +104,16 @@ interface AppContextType {
   theme: Theme;
   setTheme: (theme: Theme) => void;
   mode: Mode;
+  setMode: (mode: Mode) => void;
+  moodPreset: MoodPreset;
+  setMoodPreset: (mood: MoodPreset) => void;
   toggleMode: () => void;
+  requestConfirm: (options: ConfirmOptions | string) => Promise<boolean>;
   language: Language;
   setLanguage: (lang: Language) => void;
   t: (key: string) => string;
-  addNotification: (message: string, type: 'success' | 'error' | 'info') => void;
+  addNotification: (message: string, type: 'success' | 'error' | 'info', opts?: { title?: string; persist?: boolean }) => void;
+  sendTestNotification: () => Promise<void>;
   notifications: Notification[];
 
   // Global Pomodoro
@@ -51,6 +145,8 @@ interface AppContextType {
   pomodoroMode: 'countdown' | 'stopwatch';
   setPomodoroMode: (mode: 'countdown' | 'stopwatch') => void;
   handleSaveStopwatchSession: (customDurationMins?: number) => Promise<void>;
+  unlockPomodoroAudio: () => void;
+  playTickPreview: () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -67,6 +163,7 @@ const translations: Record<Language, Record<string, string>> = {
     settings: 'Settings',
     favorites: 'Favorites',
     calendar: 'Calendar',
+    insights: 'Insights',
     good_morning: 'Good morning',
     good_afternoon: 'Good afternoon',
     good_evening: 'Good evening',
@@ -175,6 +272,24 @@ const translations: Record<Language, Record<string, string>> = {
     flexible_duration: 'Flexible duration',
     new_plan: 'New Plan',
     plan_created: 'Plan created successfully',
+    mode_light: 'Light',
+    mode_dark: 'Dark',
+    mode_mood: 'Mood 1',
+    mood_classic: 'Classic',
+    mood_1: 'Mood 1',
+    drink_water: 'Drink water',
+    how_do_you_feel: 'How do you feel?',
+    top_3_today: 'Top 3 today',
+    library: 'Library',
+    sleep: 'Sleep',
+    orchard: 'Orchard',
+    breathe: 'Breathe',
+    life_balance: 'Life balance',
+    consistency: 'Consistency',
+    plant_another: 'Plant another',
+    open_day: 'Open day',
+    where_youre_headed: "Where you're headed",
+    goals: 'Goals',
   },
   ar: {
     dashboard: 'لوحة التحكم',
@@ -187,6 +302,7 @@ const translations: Record<Language, Record<string, string>> = {
     settings: 'الإعدادات',
     favorites: 'المفضلات',
     calendar: 'التقويم',
+    insights: 'التحليلات والتقارير',
     good_morning: 'صباح الخير',
     good_afternoon: 'مساء الخير',
     good_evening: 'مساء الخير',
@@ -295,54 +411,261 @@ const translations: Record<Language, Record<string, string>> = {
     flexible_duration: 'مدة مرنة',
     new_plan: 'خطة جديدة',
     plan_created: 'تم إنشاء الخطة بنجاح',
+    mode_light: 'فاتح',
+    mode_dark: 'داكن',
+    mode_mood: 'Mood 1',
+    mood_classic: 'Classic',
+    mood_1: 'Mood 1',
+    drink_water: 'شرب الماء',
+    how_do_you_feel: 'إيه شعورك النهاردة؟',
+    top_3_today: 'أهم ٣ مهام اليوم',
+    library: 'المكتبة',
+    sleep: 'النوم',
+    orchard: 'البستان',
+    breathe: 'تنفّس',
+    life_balance: 'توازن الحياة',
+    consistency: 'الاستمرارية',
+    plant_another: 'ازرع عادة جديدة',
+    open_day: 'افتح اليوم',
+    where_youre_headed: 'إلى أين تتجه',
+    goals: 'الأهداف',
   }
 };
 
 export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('theme') as Theme) || 'midnight');
-  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('mode') as Mode) || 'dark');
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem('theme') as Theme | null;
+    if (saved && ['teal', 'midnight', 'aurora', 'solar', 'blush', 'ocean', 'lavender', 'winter'].includes(saved)) {
+      return saved;
+    }
+    const savedMood = localStorage.getItem('moodPreset');
+    if (savedMood === 'mood-3') return 'ocean';
+    if (savedMood === 'mood-4') return 'lavender';
+    if (savedMood === 'winter') return 'winter';
+    return 'midnight';
+  });
+  const [mode, setModeState] = useState<Mode>(() => {
+    const saved = localStorage.getItem('mode');
+    if (saved === 'light' || saved === 'dark') return saved;
+    if (saved === 'mood') return 'light';
+    return 'dark';
+  });
+  const [moodPreset, setMoodPresetState] = useState<MoodPreset>(() => {
+    const savedMood = localStorage.getItem('moodPreset');
+    if (savedMood === 'classic' || savedMood === 'mood-1' || savedMood === 'mood-2') {
+      return savedMood;
+    }
+    if (savedMood === 'mood-3' || savedMood === 'mood-4' || savedMood === 'winter') {
+      return 'classic';
+    }
+    if (localStorage.getItem('mode') === 'mood') return 'mood-1';
+    return 'classic';
+  });
+  const setMode = (next: Mode) => setModeState(next);
+  const setMoodPreset = (next: MoodPreset) => setMoodPresetState(next);
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem('language') as Language) || 'en');
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [confirmState, setConfirmState] = useState<{
+    options: ConfirmOptions;
+    resolve: (result: boolean) => void;
+  } | null>(null);
+
+  const requestConfirm = (input: ConfirmOptions | string): Promise<boolean> => {
+    const options: ConfirmOptions = typeof input === 'string' ? { message: input } : input;
+    return new Promise((resolve) => {
+      setConfirmState({ options, resolve });
+    });
+  };
+
+  const handleCloseConfirm = (accepted: boolean) => {
+    if (confirmState) {
+      confirmState.resolve(accepted);
+      setConfirmState(null);
+    }
+  };
 
   // Notifications Preferences
   const [taskRemindersEnabled, setTaskRemindersEnabled] = useState<boolean>(() => localStorage.getItem('taskRemindersEnabled') !== 'false');
   const [habitRemindersEnabled, setHabitRemindersEnabled] = useState<boolean>(() => localStorage.getItem('habitRemindersEnabled') !== 'false');
   const [aiSuggestionsEnabled, setAiSuggestionsEnabled] = useState<boolean>(() => localStorage.getItem('aiSuggestionsEnabled') !== 'false');
 
-  // Pomodoro Global State
-  const [activePomodoro, setActivePomodoro] = useState<any | null>(null);
-  const [pomodoroMode, setPomodoroMode] = useState<'countdown' | 'stopwatch'>('countdown');
-  const [pomodoroTime, setPomodoroTime] = useState(25 * 60);
-  const [initialPomodoroTime, setInitialPomodoroTime] = useState(25 * 60);
-  const [isPomodoroRunning, setIsPomodoroRunning] = useState(false);
-  const [pomodoroPhase, setPomodoroPhase] = useState<'focus' | 'break' | 'long-break'>('focus');
-  const [pomodoroCount, setPomodoroCount] = useState(0);
+  // Pomodoro Global State (Restored from localStorage for tab-close/background resilience)
+  const [activePomodoro, setActivePomodoro] = useState<any | null>(() => {
+    try {
+      const saved = localStorage.getItem('pomodoro_active_task');
+      return saved ? JSON.parse(saved) : null;
+    } catch { return null; }
+  });
+  const [pomodoroMode, setPomodoroMode] = useState<'countdown' | 'stopwatch'>(() => {
+    const saved = localStorage.getItem('pomodoro_mode');
+    return saved === 'stopwatch' ? 'stopwatch' : 'countdown';
+  });
+  const [pomodoroTime, setPomodoroTime] = useState(() => {
+    const isRunning = localStorage.getItem('pomodoro_is_running') === 'true';
+    const mode = localStorage.getItem('pomodoro_mode') || 'countdown';
+    if (isRunning) {
+      if (mode === 'countdown') {
+        const endTimestamp = localStorage.getItem('pomodoro_end_timestamp');
+        if (endTimestamp) {
+          const left = Math.max(0, Math.ceil((parseInt(endTimestamp, 10) - Date.now()) / 1000));
+          return left;
+        }
+      } else {
+        // Stopwatch
+        const startTimestamp = localStorage.getItem('pomodoro_start_timestamp');
+        if (startTimestamp) {
+          const elapsed = Math.max(0, Math.floor((Date.now() - parseInt(startTimestamp, 10)) / 1000));
+          return elapsed;
+        }
+      }
+    }
+    const savedTime = localStorage.getItem('pomodoro_time_left');
+    return savedTime ? parseInt(savedTime, 10) : 25 * 60;
+  });
+  const [initialPomodoroTime, setInitialPomodoroTime] = useState(() => {
+    const saved = localStorage.getItem('pomodoro_initial_time');
+    return saved ? parseInt(saved, 10) : 25 * 60;
+  });
+  const [isPomodoroRunning, setIsPomodoroRunning] = useState(() => {
+    const isRunning = localStorage.getItem('pomodoro_is_running') === 'true';
+    const mode = localStorage.getItem('pomodoro_mode') || 'countdown';
+    if (isRunning) {
+      if (mode !== 'stopwatch') {
+        const endTimestamp = localStorage.getItem('pomodoro_end_timestamp');
+        if (endTimestamp) {
+          const left = parseInt(endTimestamp, 10) - Date.now();
+          if (left > 0) return true;
+        }
+      } else {
+        return true;
+      }
+    }
+    return false;
+  });
+  const [pomodoroPhase, setPomodoroPhase] = useState<'focus' | 'break' | 'long-break'>(() => {
+    return (localStorage.getItem('pomodoro_phase') as any) || 'focus';
+  });
+  const [pomodoroCount, setPomodoroCount] = useState(() => {
+    const saved = localStorage.getItem('pomodoro_count');
+    return saved ? parseInt(saved, 10) : 0;
+  });
   const [soundMuted, setSoundMuted] = useState<boolean>(() => localStorage.getItem('soundMuted') === 'true');
   const [isPomodoroMinimized, setIsPomodoroMinimized] = useState(false);
   const [showPomodoroEncouragement, setShowPomodoroEncouragement] = useState(false);
 
-  // Audio Synthesizer Helpers for Retro ticking and chime
-  const playTickSound = (secsRemaining?: number) => {
-    if (soundMuted) return;
+  // Sync state changes to localStorage
+  useEffect(() => {
+    localStorage.setItem('pomodoro_is_running', String(isPomodoroRunning));
+  }, [isPomodoroRunning]);
+
+  useEffect(() => {
+    if (activePomodoro) {
+      localStorage.setItem('pomodoro_active_task', JSON.stringify(activePomodoro));
+    } else {
+      localStorage.removeItem('pomodoro_active_task');
+    }
+  }, [activePomodoro]);
+
+  useEffect(() => {
+    localStorage.setItem('pomodoro_mode', pomodoroMode);
+  }, [pomodoroMode]);
+
+  useEffect(() => {
+    localStorage.setItem('pomodoro_phase', pomodoroPhase);
+  }, [pomodoroPhase]);
+
+  useEffect(() => {
+    localStorage.setItem('pomodoro_count', String(pomodoroCount));
+  }, [pomodoroCount]);
+
+  useEffect(() => {
+    localStorage.setItem('pomodoro_initial_time', String(initialPomodoroTime));
+  }, [initialPomodoroTime]);
+
+  useEffect(() => {
+    localStorage.setItem('pomodoro_time_left', String(pomodoroTime));
+  }, [pomodoroTime]);
+
+
+  // Audio Synthesizer Helpers for warm clearly-audible mechanical tick-tock and chime
+  const tickCtxRef = useRef<AudioContext | null>(null);
+
+  const ensureTickAudioCtx = (): AudioContext | null => {
     try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!tickCtxRef.current || tickCtxRef.current.state === 'closed') {
+        tickCtxRef.current = new AudioCtx();
+      }
+      const ctx = tickCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    } catch {
+      return null;
+    }
+  };
+
+  const unlockPomodoroAudio = () => {
+    const ctx = ensureTickAudioCtx();
+    if (!ctx) return;
+    try {
+      // Short silent buffer guarantees unlock on Safari/Chrome
+      const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {}
+  };
+
+  // Unlock AudioContext on first user click/key so interval ticks are never silenced by autoplay policy
+  useEffect(() => {
+    const unlockOnce = () => {
+      if (tickCtxRef.current && tickCtxRef.current.state === 'running') return;
+      ensureTickAudioCtx();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  const playTickSound = (secsRemaining?: number, force = false) => {
+    if (!force && (soundMuted || localStorage.getItem('pomodoro_tick_enabled') === 'false')) return;
+    const audioCtx = ensureTickAudioCtx();
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    try {
+      const now = audioCtx.currentTime;
+      const isTick = (secsRemaining ?? 0) % 2 === 0;
+
+      // Crisp warm mechanical clock tick-tock (woodblock body + tiny transient click)
       const osc = audioCtx.createOscillator();
       const gainNode = audioCtx.createGain();
-      
-      const isTick = (secsRemaining ?? 0) % 2 === 0;
-      osc.type = 'triangle'; // Woodier/warmer analog tick-tock
-      osc.frequency.setValueAtTime(isTick ? 600 : 450, audioCtx.currentTime); 
-      gainNode.gain.setValueAtTime(0.012, audioCtx.currentTime); 
-      gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.05);
-      
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isTick ? 1150 : 880, now);
+      osc.frequency.exponentialRampToValueAtTime(isTick ? 340 : 260, now + 0.028);
+
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(isTick ? 0.22 : 0.16, now + 0.002);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+
       osc.connect(gainNode);
       gainNode.connect(audioCtx.destination);
-      
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.06);
-    } catch (e) {
-      // Audio context permission or fallback error ignored
+
+      osc.start(now);
+      osc.stop(now + 0.065);
+    } catch {
+      // Ignore audio errors gracefully
     }
+  };
+
+  const playTickPreview = () => {
+    unlockPomodoroAudio();
+    setTimeout(() => playTickSound(0, true), 40);
   };
 
   const playBeepSound = () => {
@@ -435,13 +758,22 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         console.error("Error saving global pomodoro session:", err);
       }
 
-      const isLongBreak = newCount % 4 === 0;
-      const breakMins = isLongBreak ? 15 : 5;
+      const savedLongInterval = Math.max(2, Number(localStorage.getItem('pomodoro_long_interval')) || 4);
+      const isLongBreak = newCount % savedLongInterval === 0;
+      const shortBreakMins = Math.max(1, Number(localStorage.getItem('pomodoro_short_break')) || 5);
+      const longBreakMins = Math.max(1, Number(localStorage.getItem('pomodoro_long_break')) || 15);
+      const breakMins = isLongBreak ? longBreakMins : shortBreakMins;
       const nextPhaseState = isLongBreak ? 'long-break' : 'break';
+      const autoStartBreaks = localStorage.getItem('pomodoro_auto_breaks') === 'true';
 
       setPomodoroPhase(nextPhaseState);
       setPomodoroTime(breakMins * 60);
       setInitialPomodoroTime(breakMins * 60);
+      if (autoStartBreaks) {
+        localStorage.setItem('pomodoro_end_timestamp', String(Date.now() + breakMins * 60 * 1000));
+        localStorage.setItem('pomodoro_is_running', 'true');
+        setIsPomodoroRunning(true);
+      }
       addNotification(language === 'ar' ? `رائع تم إكمال جلسة التركيز! استراحة لمدة ${breakMins} دقائق 🌟` : `Fantastic job! Taking a ${breakMins} mins break 🌟`, 'success');
 
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -452,10 +784,17 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     } else {
       setPomodoroPhase('focus');
-      const preferredLength = localStorage.getItem('pomodoroSessionLength') === '50' ? 50 : 25;
+      const savedFocus = Number(localStorage.getItem('pomodoroSessionLength'));
+      const preferredLength = savedFocus >= 1 && savedFocus <= 180 ? savedFocus : 25;
       const focusSecs = preferredLength * 60;
+      const autoStartFocus = localStorage.getItem('pomodoro_auto_focus') === 'true';
       setPomodoroTime(focusSecs);
       setInitialPomodoroTime(focusSecs);
+      if (autoStartFocus) {
+        localStorage.setItem('pomodoro_end_timestamp', String(Date.now() + focusSecs * 1000));
+        localStorage.setItem('pomodoro_is_running', 'true');
+        setIsPomodoroRunning(true);
+      }
       addNotification(language === 'ar' ? 'انتهت الاستراحة! هيا لنركز مجدداً 💪' : 'Break is over! Clear your mind and let\'s focus 💪', 'info');
 
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -534,32 +873,63 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
-  // Global ticker effect
+  // Global ticker effect with background-proof timestamp calculations
   useEffect(() => {
     let interval: any;
     if (isPomodoroRunning) {
-      interval = setInterval(() => {
-        setPomodoroTime(prev => {
-          if (pomodoroMode === 'stopwatch') {
-            if (pomodoroPhase === 'focus') {
-              playTickSound(prev);
-            }
-            return prev + 1;
-          }
+      if (pomodoroMode !== 'stopwatch') {
+        const storedEnd = localStorage.getItem('pomodoro_end_timestamp');
+        if (!storedEnd || parseInt(storedEnd, 10) <= Date.now()) {
+          localStorage.setItem('pomodoro_end_timestamp', String(Date.now() + pomodoroTime * 1000));
+        }
+      } else {
+        const storedStart = localStorage.getItem('pomodoro_start_timestamp');
+        if (!storedStart) {
+          localStorage.setItem('pomodoro_start_timestamp', String(Date.now() - pomodoroTime * 1000));
+        }
+      }
 
-          if (prev <= 1) {
-            clearInterval(interval);
-            setTimeout(() => {
-              handleGlobalPomodoroEnd();
-            }, 10);
-            return 0;
+      interval = setInterval(() => {
+        if (pomodoroMode === 'stopwatch') {
+          const storedStart = localStorage.getItem('pomodoro_start_timestamp');
+          if (storedStart) {
+            const startVal = parseInt(storedStart, 10);
+            const elapsed = Math.max(0, Math.floor((Date.now() - startVal) / 1000));
+            setPomodoroTime(elapsed);
+            if (pomodoroPhase === 'focus') {
+              playTickSound(elapsed);
+            }
+          } else {
+            setPomodoroTime(prev => {
+              if (pomodoroPhase === 'focus') playTickSound(prev);
+              return prev + 1;
+            });
           }
-          if (pomodoroPhase === 'focus') {
-            playTickSound(prev);
+        } else {
+          const storedEnd = localStorage.getItem('pomodoro_end_timestamp');
+          if (storedEnd) {
+            const endVal = parseInt(storedEnd, 10);
+            const timeLeft = Math.max(0, Math.ceil((endVal - Date.now()) / 1000));
+            setPomodoroTime(timeLeft);
+            
+            if (timeLeft <= 0) {
+              clearInterval(interval);
+              localStorage.removeItem('pomodoro_end_timestamp');
+              localStorage.setItem('pomodoro_is_running', 'false');
+              setTimeout(() => {
+                handleGlobalPomodoroEnd();
+              }, 10);
+            } else {
+              if (pomodoroPhase === 'focus') {
+                playTickSound(timeLeft);
+              }
+            }
           }
-          return prev - 1;
-        });
+        }
       }, 1000);
+    } else {
+      localStorage.removeItem('pomodoro_end_timestamp');
+      localStorage.removeItem('pomodoro_start_timestamp');
     }
     return () => clearInterval(interval);
   }, [isPomodoroRunning, pomodoroPhase, soundMuted, activePomodoro, pomodoroMode]);
@@ -609,54 +979,88 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     window.dispatchEvent(new PopStateEvent('popstate'));
   };
 
+  const sharedAudioCtxRef = React.useRef<AudioContext | null>(null);
+
+  const playChimeSound = (variant: 'success' | 'error' | 'info' | 'alarm' = 'alarm', forcePlay = false) => {
+    if (soundMuted && !forcePlay) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!sharedAudioCtxRef.current || sharedAudioCtxRef.current.state === 'closed') {
+        sharedAudioCtxRef.current = new AudioCtx();
+      }
+      const audioCtx = sharedAudioCtxRef.current;
+
+      const scheduleNotes = () => {
+        const now = audioCtx.currentTime;
+        if (variant === 'error') {
+          [360, 270].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+            gainNode.gain.setValueAtTime(0.001, now + idx * 0.14);
+            gainNode.gain.linearRampToValueAtTime(0.22, now + idx * 0.14 + 0.02);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.28);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(now + idx * 0.14);
+            osc.stop(now + idx * 0.14 + 0.3);
+          });
+        } else if (variant === 'alarm') {
+          // Clear, warm double bell chime (D5 -> F#5 -> A5 -> D6)
+          const notes = [587.33, 739.99, 880, 1174.66];
+          notes.forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'sine';
+            const start = now + idx * 0.11;
+            osc.frequency.setValueAtTime(freq, start);
+            gainNode.gain.setValueAtTime(0.001, start);
+            gainNode.gain.linearRampToValueAtTime(0.28, start + 0.02);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(start);
+            osc.stop(start + 0.58);
+          });
+        } else {
+          // Crisp sparkling chime (A5 -> C#6 -> E6 -> A6)
+          const notes = [880, 1108.73, 1318.51, 1760];
+          notes.forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'sine';
+            const start = now + idx * 0.085;
+            osc.frequency.setValueAtTime(freq, start);
+            gainNode.gain.setValueAtTime(0.001, start);
+            gainNode.gain.linearRampToValueAtTime(0.22, start + 0.02);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(start);
+            osc.stop(start + 0.48);
+          });
+        }
+      };
+
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().then(scheduleNotes).catch(() => {});
+      } else {
+        scheduleNotes();
+      }
+    } catch (e) {
+      console.error('Failed to play notification sound:', e);
+    }
+  };
+
   const addNotification = (message: string, type: 'success' | 'error' | 'info') => {
     const id = Math.random().toString(36).substring(7);
     setNotifications(prev => [...prev, { id, message, type }]);
 
     // Play notification sound if sound is not muted
-    if (!soundMuted) {
-      try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-        if (AudioCtx) {
-          const audioCtx = new AudioCtx();
-          const now = audioCtx.currentTime;
-
-          if (type === 'error') {
-            // A quick caution double beep
-            [350, 280].forEach((freq, idx) => {
-              const osc = audioCtx.createOscillator();
-              const gainNode = audioCtx.createGain();
-              osc.type = 'triangle';
-              osc.frequency.setValueAtTime(freq, now + idx * 0.12);
-              gainNode.gain.setValueAtTime(0.06, now + idx * 0.12);
-              gainNode.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.2);
-              osc.connect(gainNode);
-              gainNode.connect(audioCtx.destination);
-              osc.start(now + idx * 0.12);
-              osc.stop(now + idx * 0.12 + 0.25);
-            });
-          } else {
-            // A beautiful sparkling ascending bell-like chime (A5 -> C#6 -> E6 -> A6)
-            const notes = [880, 1109.73, 1318.51, 1760];
-            notes.forEach((freq, idx) => {
-              const osc = audioCtx.createOscillator();
-              const gainNode = audioCtx.createGain();
-              osc.type = 'sine';
-              osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-              gainNode.gain.setValueAtTime(0.001, now + idx * 0.08);
-              gainNode.gain.linearRampToValueAtTime(0.05, now + idx * 0.08 + 0.02);
-              gainNode.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.4);
-              osc.connect(gainNode);
-              gainNode.connect(audioCtx.destination);
-              osc.start(now + idx * 0.08);
-              osc.stop(now + idx * 0.08 + 0.45);
-            });
-          }
-        }
-      } catch (e) {
-        console.error("Failed to play notification sound:", e);
-      }
-    }
+    playChimeSound(type);
 
     setTimeout(() => {
       setNotifications(prev => prev.filter(n => n.id !== id));
@@ -690,13 +1094,145 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return null;
   };
 
+  const persistLocalNotification = (entry: {
+    id: string;
+    title: string;
+    message: string;
+    type: string;
+    is_read: boolean;
+    created_at: string;
+  }) => {
+    try {
+      const existing = JSON.parse(localStorage.getItem('local_notifications') || '[]');
+      const deduped = [entry, ...existing.filter((x: any) => x.id !== entry.id)].slice(0, 40);
+      localStorage.setItem('local_notifications', JSON.stringify(deduped));
+      window.dispatchEvent(new CustomEvent('notifications:updated'));
+    } catch {}
+  };
+
+  const saveReminderNotification = async (params: {
+    userId: string;
+    type: string;
+    title: string;
+    body: string;
+    refId?: string;
+    uniqueKey: string;
+  }) => {
+    const localEntry = {
+      id: `local_${params.uniqueKey}`,
+      title: params.title,
+      message: params.body,
+      type: params.type,
+      is_read: false,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      const { error } = await supabase.from('notifications').insert({
+        user_id: params.userId,
+        type: params.type,
+        title: params.title,
+        body: params.body,
+        ref_id: params.refId || null,
+        is_read: false,
+      });
+
+      if (error) {
+        console.warn('Supabase notifications insert failed, storing locally:', error.message);
+        persistLocalNotification(localEntry);
+      } else {
+        window.dispatchEvent(new CustomEvent('notifications:updated'));
+      }
+    } catch (err) {
+      console.warn('Supabase notifications insert exception, storing locally:', err);
+      persistLocalNotification(localEntry);
+    }
+
+    // Play alarm sound on reminder (respecting mute toggle)
+    playChimeSound('alarm');
+
+    try {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification(params.title, {
+          body: params.body,
+          icon: '/favicon.ico',
+          tag: params.uniqueKey,
+        });
+      }
+    } catch (err) {
+      console.warn('Browser notification skipped:', err);
+    }
+  };
+
+  const sendTestNotification = async () => {
+    const title = language === 'ar' ? 'اختبار التنبيهات' : 'Notification Test';
+    const body =
+      language === 'ar'
+        ? 'نظام التنبيهات شغال بنجاح! هتصلك تذكيرات المهام والعادات هنا.'
+        : 'Notifications are working! Task and habit reminders will appear here.';
+
+    // Play immediately inside the click gesture (before any await) so browsers never block audio
+    playChimeSound('alarm', true);
+
+    try {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+      }
+    } catch {}
+
+    addNotification(body, 'info');
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        await saveReminderNotification({
+          userId: session.user.id,
+          type: 'system_test',
+          title,
+          body,
+          uniqueKey: `test_${Date.now()}`,
+        });
+        return;
+      }
+    } catch {}
+
+    persistLocalNotification({
+      id: `local_test_${Date.now()}`,
+      title,
+      message: body,
+      type: 'system_test',
+      is_read: false,
+      created_at: new Date().toISOString(),
+    });
+  };
+
   const firedNotifications = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    if (Notification.permission === 'default') {
-      Notification.requestPermission();
-    }
+    if (typeof window === 'undefined') return;
+    // Load previously fired keys from today so reloads don't spam duplicates
+    try {
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const saved = JSON.parse(localStorage.getItem(`fired_notifs_${todayKey}`) || '[]');
+      if (Array.isArray(saved)) saved.forEach((k) => firedNotifications.current.add(k));
+    } catch {}
+
+    try {
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    } catch {}
+
+    const markFired = (todayKey: string, key: string) => {
+      firedNotifications.current.add(key);
+      try {
+        localStorage.setItem(
+          `fired_notifs_${todayKey}`,
+          JSON.stringify(Array.from(firedNotifications.current).slice(-120)),
+        );
+      } catch {}
+    };
 
     const checkReminders = async () => {
       try {
@@ -704,65 +1240,63 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (!session?.user) return;
         const userId = session.user.id;
         const now = new Date();
-        
-        // Get user's local YYYY-MM-DD date key instead of UTC to avoid timezone mismatch
+
         const todayKey = [
           now.getFullYear(),
           String(now.getMonth() + 1).padStart(2, '0'),
-          String(now.getDate()).padStart(2, '0')
+          String(now.getDate()).padStart(2, '0'),
         ].join('-');
 
-        // --- 1. TASK REMINDERS (30 MINUTES BEFORE TIME) ---
+        // --- 1. TASK REMINDERS (30 MINUTES BEFORE TIME, UP TO 10 MIN AFTER) ---
         const taskReminders = localStorage.getItem('taskRemindersEnabled') !== 'false';
         if (taskReminders) {
           const { data: tasks, error: tasksError } = await supabase
             .from('tasks')
             .select('*')
-            .eq('user_id', userId)
-            .eq('due_date', todayKey)
-            .neq('status', 'completed')
-            .neq('status', 'done');
+            .eq('user_id', userId);
 
           if (!tasksError && tasks) {
             tasks.forEach((task: any) => {
-              if (!task.scheduled_time) return;
-              const parsedTime = parseTimeToHoursAndMinutes(task.scheduled_time);
+              const status = String(task.status || '').toLowerCase();
+              if (status === 'done' || status === 'completed') return;
+              const taskDate = String(task.daily_schedule || task.due_date || '').split('T')[0];
+              if (taskDate !== todayKey) return;
+
+              const rawTime = task.scheduled_time || task.start_time;
+              if (!rawTime) return;
+              const parsedTime = parseTimeToHoursAndMinutes(rawTime);
               if (!parsedTime) return;
 
               const scheduledDateTime = new Date(now);
               scheduledDateTime.setHours(parsedTime.hours, parsedTime.minutes, 0, 0);
 
               const timeDiffMs = scheduledDateTime.getTime() - now.getTime();
-              // check if starting within the next 30 minutes, or up to 5 minutes past (to handle browser background throttling)
-              const isWithin30MinsBefore = timeDiffMs > -5 * 60_000 && timeDiffMs <= 30 * 60_000;
+              const isWithinWindow = timeDiffMs > -10 * 60_000 && timeDiffMs <= 30 * 60_000;
 
-              if (isWithin30MinsBefore) {
-                const uniqueKey = `task-${task.id}-30m-reminded`;
+              if (isWithinWindow) {
+                const uniqueKey = `task-${task.id}-${todayKey}-30m`;
                 if (!firedNotifications.current.has(uniqueKey)) {
-                  firedNotifications.current.add(uniqueKey);
-                  
-                  const msgAr = `المهمة "${task.title}" ستبدأ خلال 30 دقيقة! 🎯`;
-                  const msgEn = `Task "${task.title}" starts in 30 minutes! 🎯`;
-                  addNotification(language === 'ar' ? msgAr : msgEn, 'info');
+                  markFired(todayKey, uniqueKey);
+                  const minsLeft = Math.max(0, Math.round(timeDiffMs / 60_000));
+                  const msgAr =
+                    minsLeft <= 1
+                      ? `حان وقت المهمة "${task.title}" الآن!`
+                      : `المهمة "${task.title}" ستبدأ خلال ${minsLeft} دقيقة!`;
+                  const msgEn =
+                    minsLeft <= 1
+                      ? `Task "${task.title}" is starting now!`
+                      : `Task "${task.title}" starts in ${minsLeft} minutes!`;
 
-                  // Save notification to database notifications table
-                  supabase.from('notifications').insert({
-                    user_id: userId,
+                  const body = language === 'ar' ? msgAr : msgEn;
+                  addNotification(body, 'info');
+                  saveReminderNotification({
+                    userId,
                     type: 'task_reminder',
                     title: task.title,
-                    body: language === 'ar' ? msgAr : msgEn,
-                    ref_id: task.id,
-                    is_read: false
-                  }).then(({ error }: any) => {
-                    if (error) console.error("Failed to insert task reminder to db:", error);
+                    body,
+                    refId: task.id,
+                    uniqueKey,
                   });
-
-                  if (Notification.permission === 'granted') {
-                    new Notification(task.title, {
-                      body: language === 'ar' ? msgAr : msgEn,
-                      icon: '/favicon.ico'
-                    });
-                  }
                 }
               }
             });
@@ -789,7 +1323,8 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               const targetTime = new Date(now);
               targetTime.setHours(parsedTime.hours, parsedTime.minutes, 0, 0);
 
-              const reminderOffsets = Array.isArray(h.reminders) && h.reminders.length > 0 ? h.reminders : [0];
+              const reminderOffsets =
+                Array.isArray(h.reminders) && h.reminders.length > 0 ? h.reminders : [0];
 
               reminderOffsets.forEach((mins: number) => {
                 const fireAt = new Date(targetTime.getTime() - mins * 60_000);
@@ -797,46 +1332,41 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
                 if (!firedNotifications.current.has(uniqueKey)) {
                   const diff = now.getTime() - fireAt.getTime();
-                  if (diff >= 0 && diff < 10 * 60_000) {
-                    firedNotifications.current.add(uniqueKey);
+                  if (diff >= 0 && diff < 15 * 60_000) {
+                    markFired(todayKey, uniqueKey);
 
-                    const bodyAr = mins === 0 ? "حان وقت هذه العادة الآن! 🌟" : `تبدأ هذه العادة خلال ${mins} دقيقة! ⏰`;
-                    const bodyEn = mins === 0 ? `Time for habit "${h.title}" now! 🌟` : `Habit "${h.title}" starts in ${mins} minutes! ⏰`;
+                    const bodyAr =
+                      mins === 0
+                        ? `حان وقت العادة "${h.title}" الآن!`
+                        : `تبدأ العادة "${h.title}" خلال ${mins} دقيقة!`;
+                    const bodyEn =
+                      mins === 0
+                        ? `Time for habit "${h.title}" now!`
+                        : `Habit "${h.title}" starts in ${mins} minutes!`;
+                    const body = language === 'ar' ? bodyAr : bodyEn;
 
-                    addNotification(`${h.title} — ${language === 'ar' ? bodyAr : bodyEn}`, 'info');
-
-                    // Save notification to database notifications table
-                    supabase.from('notifications').insert({
-                      user_id: userId,
+                    addNotification(body, 'info');
+                    saveReminderNotification({
+                      userId,
                       type: 'habit_reminder',
                       title: h.title,
-                      body: language === 'ar' ? bodyAr : bodyEn,
-                      ref_id: h.id,
-                      is_read: false
-                    }).then(({ error }: any) => {
-                      if (error) console.error("Failed to insert habit reminder to db:", error);
+                      body,
+                      refId: h.id,
+                      uniqueKey,
                     });
-
-                    if (Notification.permission === 'granted') {
-                      new Notification(h.title, {
-                        body: language === 'ar' ? bodyAr : bodyEn,
-                        tag: uniqueKey
-                      });
-                    }
                   }
                 }
               });
             });
           }
         }
-
       } catch (err) {
-        console.error("Error in global reminders checker:", err);
+        console.error('Error in global reminders checker:', err);
       }
     };
 
     checkReminders();
-    const intervalId = setInterval(checkReminders, 45_000);
+    const intervalId = setInterval(checkReminders, 30_000);
     return () => clearInterval(intervalId);
   }, [language]);
 
@@ -847,12 +1377,20 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   useEffect(() => {
     localStorage.setItem('mode', mode);
+    localStorage.setItem('moodPreset', moodPreset);
+    document.documentElement.classList.remove('dark', 'mood', 'mood-1', 'mood-2', 'mood-3', 'mood-4', 'winter');
+    if (moodPreset !== 'classic') {
+      document.documentElement.classList.add(moodPreset);
+      if (moodPreset === 'mood-1') {
+        document.documentElement.classList.add('mood');
+      }
+    }
     if (mode === 'dark') {
       document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
     }
-  }, [mode]);
+    document.documentElement.setAttribute('data-mode', mode);
+    document.documentElement.setAttribute('data-mood', moodPreset);
+  }, [mode, moodPreset]);
 
   useEffect(() => {
     localStorage.setItem('language', language);
@@ -860,7 +1398,7 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     document.documentElement.setAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
   }, [language]);
 
-  const toggleMode = () => setMode(prev => prev === 'dark' ? 'light' : 'dark');
+  const toggleMode = () => setModeState(prev => (prev === 'dark' ? 'light' : 'dark'));
 
   const t = (key: string) => translations[language][key] || key;
 
@@ -886,8 +1424,8 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   return (
     <AppContext.Provider value={{ 
-      theme, setTheme, mode, toggleMode, language, setLanguage, t, 
-      addNotification, notifications,
+      theme, setTheme, mode, setMode, moodPreset, setMoodPreset, toggleMode, requestConfirm, language, setLanguage, t, 
+      addNotification, sendTestNotification, notifications,
       activePomodoro, setActivePomodoro,
       pomodoroTime, setPomodoroTime,
       initialPomodoroTime, setInitialPomodoroTime,
@@ -902,26 +1440,99 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       habitRemindersEnabled, setHabitRemindersEnabled: handleSetHabitReminders,
       aiSuggestionsEnabled, setAiSuggestionsEnabled: handleSetAiSuggestions,
       pomodoroMode, setPomodoroMode,
-      handleSaveStopwatchSession
+      handleSaveStopwatchSession,
+      unlockPomodoroAudio,
+      playTickPreview
     }}>
       {children}
       
-      {/* Toast Notifications UI */}
+      {/* Toast Notifications UI (swipe left or right to dismiss) */}
       <div className={`fixed bottom-6 ${language === 'ar' ? 'left-6' : 'right-6'} z-[9999] flex flex-col gap-3 pointer-events-none`}>
-        {notifications.map(n => (
-          <div 
-            key={n.id}
-            className={`pointer-events-auto px-5 py-3.5 rounded-2xl shadow-2xl border flex items-center gap-3 animate-in slide-in-from-right-4 fade-in duration-300 opacity-100 ${
-              n.type === 'success' ? 'bg-emerald-600 text-white border-emerald-500' :
-              n.type === 'error' ? 'bg-red-600 text-white border-red-500' :
-              'bg-accent text-white border-accent-glow'
-            }`}
-          >
-            <div className={`w-2.5 h-2.5 rounded-full bg-white`} />
-            <span className="font-bold text-sm tracking-wide">{n.message}</span>
-          </div>
-        ))}
+        <AnimatePresence>
+          {notifications.map((n) => (
+            <motion.div
+              key={n.id}
+              layout
+              initial={{ opacity: 0, x: language === 'ar' ? -40 : 40, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: language === 'ar' ? -180 : 180, scale: 0.92 }}
+              transition={{ duration: 0.22 }}
+              drag="x"
+              dragConstraints={{ left: 0, right: 0 }}
+              dragElastic={0.85}
+              onDragEnd={(_e, info) => {
+                if (Math.abs(info.offset.x) > 70 || Math.abs(info.velocity.x) > 400) {
+                  setNotifications((prev) => prev.filter((item) => item.id !== n.id));
+                }
+              }}
+              whileDrag={{ opacity: 0.7, scale: 0.97 }}
+              onClick={() => setNotifications((prev) => prev.filter((item) => item.id !== n.id))}
+              className={`pointer-events-auto px-5 py-3.5 rounded-2xl shadow-2xl border flex items-center gap-3 select-none touch-pan-y cursor-grab active:cursor-grabbing max-w-sm ${
+                n.type === 'success' ? 'bg-emerald-600 text-white border-emerald-500' :
+                n.type === 'error' ? 'bg-red-600 text-white border-red-500' :
+                'bg-accent text-white border-accent-glow'
+              }`}
+            >
+              <div className="w-2.5 h-2.5 rounded-full bg-white shrink-0" />
+              <span className="font-bold text-sm tracking-wide">{n.message}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
+
+      {/* Global In-App Confirmation Dialog (replaces blocked native confirm()) */}
+      <AnimatePresence>
+        {confirmState && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100000] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => handleCloseConfirm(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 8 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              dir={language === 'ar' ? 'rtl' : 'ltr'}
+              className="w-full max-w-sm rounded-[22px] bg-bg-card border border-border shadow-2xl p-6 space-y-5 text-text-primary"
+              role="alertdialog"
+              aria-modal="true"
+            >
+              <div className="space-y-2">
+                <h3 className={`text-lg font-bold text-text-primary ${moodPreset !== 'classic' ? 'mood-serif font-semibold' : 'font-display'}`}>
+                  {confirmState.options.title || (language === 'ar' ? 'تأكيد الإجراء' : 'Confirm action')}
+                </h3>
+                <p className="text-sm text-text-secondary leading-relaxed">
+                  {confirmState.options.message}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleCloseConfirm(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold bg-bg-secondary text-text-primary hover:opacity-85 transition-opacity cursor-pointer whitespace-nowrap"
+                >
+                  {confirmState.options.cancelText || (language === 'ar' ? 'إلغاء' : 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCloseConfirm(true)}
+                  className={`px-4 py-2 rounded-xl text-sm font-semibold text-white transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                    confirmState.options.danger !== false
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-accent hover:opacity-90'
+                  }`}
+                >
+                  {confirmState.options.confirmText || (language === 'ar' ? 'تأكيد' : 'Confirm')}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </AppContext.Provider>
   );
 };

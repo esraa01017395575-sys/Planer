@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { CoachMarkIcon } from './CoachIcons';
 
 export const LoadingState: React.FC<{ message?: string }> = ({ message = 'Loading...' }) => {
   return (
@@ -12,7 +13,7 @@ export const LoadingState: React.FC<{ message?: string }> = ({ message = 'Loadin
           className="w-16 h-16 rounded-full border-4 border-accent/20 border-t-accent"
         />
         <div className="absolute inset-0 flex items-center justify-center">
-          <Sparkles className="w-6 h-6 text-accent animate-pulse" />
+          <CoachMarkIcon size={24} className="text-accent animate-pulse" />
         </div>
       </div>
       <div className="text-center">

@@ -5,15 +5,61 @@ import { Heart, Search, Star, Trash2, Plus, MessageSquare, Loader2, X, Save } fr
 import { useLocation } from 'wouter';
 
 import { useGetFavorites, useToggleFavorite, useUpdateFavorite, useDeleteFavorite } from '../lib/hooks';
+import { supabase } from '../lib/supabase';
 
 export const Favorites = () => {
-  const { t, language, addNotification } = useAppContext();
+  const { t, language, addNotification, requestConfirm } = useAppContext();
   const { data: favoritesData, loading: isLoading, refetch } = useGetFavorites();
   const { toggleFavorite } = useToggleFavorite();
   const { mutate: updateFavorite } = useUpdateFavorite();
   const { mutate: deleteFavorite } = useDeleteFavorite();
   const [searchQuery, setSearchQuery] = useState('');
   const [location, setLocation] = useLocation();
+
+  // Manual Add state
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newContent, setNewContent] = useState('');
+  const [isAddingFavorite, setIsAddingFavorite] = useState(false);
+
+  const handleAddManualFavorite = async () => {
+    if (!newTitle.trim()) {
+      addNotification(language === 'ar' ? 'الرجاء إدخال عنوان للمفضلة' : 'Please enter a title for the favorite', 'error');
+      return;
+    }
+    setIsAddingFavorite(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        addNotification(language === 'ar' ? 'يرجى تسجيل الدخول أولاً' : 'Please log in first', 'error');
+        return;
+      }
+      
+      const sourceId = `manual-${Date.now()}`;
+      const { error } = await supabase.from('favorites').insert({
+        user_id: user.id,
+        source_type: 'manual',
+        source_id: sourceId,
+        title: newTitle.trim(),
+        content: newContent.trim(),
+        metadata: {},
+        created_at: new Date().toISOString()
+      });
+
+      if (error) throw error;
+
+      addNotification(language === 'ar' ? 'تمت إضافة المفضلة بنجاح!' : 'Favorite added successfully!', 'success');
+      setIsAddModalOpen(false);
+      setNewTitle('');
+      setNewContent('');
+      refetch();
+    } catch (err: any) {
+      console.error('Error adding favorite:', err);
+      addNotification(language === 'ar' ? 'حدث خطأ أثناء الإضافة' : 'Error adding favorite', 'error');
+    } finally {
+      setIsAddingFavorite(false);
+    }
+  };
 
   // Handle "Write Memory" popup
   const searchParams = new URLSearchParams(window.location.search);
@@ -47,7 +93,14 @@ export const Favorites = () => {
   );
 
   const handleRemove = async (id: string) => {
-    if (confirm(t('confirm_delete_note'))) {
+    const confirmed = await requestConfirm({
+      title: language === 'ar' ? 'إزالة من المفضلة' : 'Remove favorite',
+      message: t('confirm_delete_note'),
+      confirmText: t('delete'),
+      cancelText: t('cancel'),
+      danger: true,
+    });
+    if (confirmed) {
       await deleteFavorite(id);
       addNotification(t('favorite_removed'), 'info');
       refetch();
@@ -75,7 +128,10 @@ export const Favorites = () => {
               className="w-full bg-bg-secondary border border-border rounded-xl py-3 pl-12 pr-4 text-sm text-text-primary focus:outline-none focus:border-accent/50 transition-all font-medium"
             />
           </div>
-          <button className="px-6 py-3 bg-bg-secondary text-text-primary border border-border font-bold text-sm rounded-xl hover:bg-accent hover:text-white hover:border-accent transition-all flex items-center gap-2 shrink-0">
+          <button 
+            onClick={() => setIsAddModalOpen(true)}
+            className="px-6 py-3 bg-bg-secondary text-text-primary border border-border font-bold text-sm rounded-xl hover:bg-accent hover:text-white hover:border-accent transition-all flex items-center gap-2 shrink-0"
+          >
             <Plus className="w-4 h-4" />
             {t('add_manually')}
           </button>
@@ -187,6 +243,86 @@ export const Favorites = () => {
                 >
                   <Save className="w-5 h-5" />
                   Save Memory
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {isAddModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsAddModalOpen(false)}
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="relative w-full max-w-lg bg-bg-primary rounded-3xl shadow-2xl p-8 space-y-6 border border-border"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-accent/10 rounded-xl">
+                    <Heart className="w-6 h-6 text-accent fill-current" />
+                  </div>
+                  <h2 className="text-2xl font-bold text-text-primary">
+                    {language === 'ar' ? 'إضافة مفضلة يدوياً' : 'Add Favorite Manually'}
+                  </h2>
+                </div>
+                <button onClick={() => setIsAddModalOpen(false)} className="p-2 hover:bg-bg-secondary rounded-xl transition-colors">
+                  <X className="w-6 h-6 text-text-secondary" />
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-text-secondary uppercase tracking-wider">
+                    {language === 'ar' ? 'العنوان' : 'Title'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={language === 'ar' ? 'عنوان الفكرة، الذكرى أو المورد...' : 'Title of the favorite, memory or resource...'}
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    className="w-full bg-bg-secondary border border-border rounded-xl p-4 text-text-primary focus:outline-none focus:border-accent transition-all font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-text-secondary uppercase tracking-wider">
+                    {language === 'ar' ? 'المحتوى أو التفاصيل' : 'Details / Content'}
+                  </label>
+                  <textarea
+                    placeholder={language === 'ar' ? 'اكتب التفاصيل هنا...' : 'Write your notes or details here...'}
+                    value={newContent}
+                    onChange={(e) => setNewContent(e.target.value)}
+                    className="w-full h-32 bg-bg-secondary border border-border rounded-2xl p-4 text-text-primary focus:outline-none focus:border-accent transition-all resize-none shadow-inner"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-4">
+                <button
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="flex-1 px-6 py-4 rounded-2xl font-bold text-text-secondary bg-bg-secondary hover:bg-bg-secondary/80 transition-all border border-border"
+                >
+                  {language === 'ar' ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  onClick={handleAddManualFavorite}
+                  disabled={isAddingFavorite || !newTitle.trim()}
+                  className="flex-[2] bg-accent text-white py-4 rounded-2xl font-bold shadow-xl shadow-accent/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-50"
+                >
+                  {isAddingFavorite ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <Save className="w-5 h-5" />
+                  )}
+                  {language === 'ar' ? 'حفظ في المفضلة' : 'Save to Favorites'}
                 </button>
               </div>
             </motion.div>

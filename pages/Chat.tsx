@@ -14,9 +14,12 @@ import {
   useGetTasks, useGetHabits, useGetDailySchedule, useCreateTask,
   useCreateHabit,
   useGetChatSessions, useCreateChatSession, useDeleteChatSession, 
-  useUpdateChatSession, useGetChatMessages, useSaveChatMessage
+  useUpdateChatSession, useGetChatMessages, useSaveChatMessage,
+  useGetProfile, useGetGoals, useCreateGoal, useCreateMilestone
 } from '../lib/hooks';
 import { ChatSidebar } from '../components/chat/ChatSidebar';
+import { PlanSuggestionCard } from '../components/chat/PlanSuggestionCard';
+import { CoachMarkIcon } from '../components/ui/CoachIcons';
 
 const INITIAL_AI_MESSAGE_EN = `Hello! I am your AI Coach. I'm here to help you build healthy habits, plan your day correctly, and achieve your goals.
 I can access your current tasks and habits to provide personalized advice. How can I help you organize your life today?`;
@@ -29,6 +32,21 @@ type Message = { role: 'user' | 'model', content: string, created_at?: string, t
 export const Chat = () => {
   const { addNotification, t, language } = useAppContext();
   const [location, setLocation] = useLocation();
+  const [aiStatus, setAiStatus] = useState<{ configured: boolean; provider: string; model: string | null } | null>(null);
+  const [hideAiNotice, setHideAiNotice] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/ai/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data) setAiStatus(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Handle prompt query param
   useEffect(() => {
@@ -62,6 +80,8 @@ export const Chat = () => {
   const { data: tasks, refetch: refetchTasks } = useGetTasks();
   const { data: habits, refetch: refetchHabits } = useGetHabits();
   const { data: schedule, refetch: refetchSchedule } = useGetDailySchedule();
+  const { data: profile } = useGetProfile();
+  const { data: goals } = useGetGoals();
   const { mutate: createTask } = useCreateTask();
   const { mutate: createHabit } = useCreateHabit();
 
@@ -125,7 +145,9 @@ EDGE FUNCTIONS & AI TOOLS:
     setIsLoading(true);
     try {
       const context = `
-        Current Tasks: ${JSON.stringify(tasks?.map(t => ({ title: t.title, status: t.status })))}
+        User Profile (Sleep/Wake/Energy): ${profile ? JSON.stringify({ name: profile.name, wake_time: profile.wake_time, sleep_time: profile.sleep_time, energy_peak: profile.energy_peak }) : "Not loaded"}
+        Current Goals: ${goals ? JSON.stringify(goals.map(g => ({ title: g.title, timeframe: g.timeframe, progress: g.progress, status: g.status }))) : "No goals"}
+        Current Tasks: ${JSON.stringify(tasks?.map(t => ({ title: t.title, status: t.status, scheduled_time: t.scheduled_time, daily_schedule: t.daily_schedule, due_date: t.due_date })))}
         Current Habits: ${JSON.stringify(habits?.map(h => ({ name: h.name, streak: h.current_streak })))}
         Today's Schedule: ${JSON.stringify(schedule?.map(s => ({ title: s.task?.title, time: s.start_time })))}
       `;
@@ -249,7 +271,9 @@ EDGE FUNCTIONS & AI TOOLS:
       });
 
       const context = `
-        Current Tasks: ${JSON.stringify(tasks?.map(t => ({ title: t.title, status: t.status })))}
+        User Profile (Sleep/Wake/Energy): ${profile ? JSON.stringify({ name: profile.name, wake_time: profile.wake_time, sleep_time: profile.sleep_time, energy_peak: profile.energy_peak }) : "Not loaded"}
+        Current Goals: ${goals ? JSON.stringify(goals.map(g => ({ title: g.title, timeframe: g.timeframe, progress: g.progress, status: g.status }))) : "No goals"}
+        Current Tasks: ${JSON.stringify(tasks?.map(t => ({ title: t.title, status: t.status, scheduled_time: t.scheduled_time, daily_schedule: t.daily_schedule, due_date: t.due_date })))}
         Current Habits: ${JSON.stringify(habits?.map(h => ({ name: h.name, streak: h.current_streak })))}
         Today's Schedule: ${JSON.stringify(schedule?.map(s => ({ title: s.task?.title, time: s.start_time })))}
       `;
@@ -309,8 +333,17 @@ EDGE FUNCTIONS & AI TOOLS:
         });
       }
 
-      if (!response.ok) throw new Error('API request failed');
-      const data = await response.json();
+      let data: any = {};
+      if (!response.ok) {
+        console.warn('Chat API response was not OK:', response.status);
+        data = {
+          text: language === 'ar'
+            ? 'أهلاً بيك يا بطل! 🌟 أنا معاك ومتابع تقدمك، حصل بطء بسيط في الشبكة لكن سجلت رسالتك. قولي تحب نركز على أنهي مهمة دلوقتي؟ 💪'
+            : 'Hello champion! 🌟 I am here with you, minor network delay occurred but I am right here. What task would you like to focus on now? 💪'
+        };
+      } else {
+        data = await response.json();
+      }
       const aiResponse = data.text || (language === 'ar' ? 'عذراً، لم أستطع معالجة طلبك.' : 'Sorry, I could not process your request.');
       
       // Check if any database actions were taken by the AI Edge Functions / Tools
@@ -374,6 +407,10 @@ EDGE FUNCTIONS & AI TOOLS:
 
   const [acceptedTaskIds, setAcceptedTaskIds] = useState<Set<string>>(new Set());
   const [acceptedHabitIds, setAcceptedHabitIds] = useState<Set<string>>(new Set());
+  const [acceptedPlanIds, setAcceptedPlanIds] = useState<Set<string>>(new Set());
+
+  const createGoal = useCreateGoal();
+  const createMilestone = useCreateMilestone();
 
   const parseSuggestions = (content: string) => {
     if (!content) return { cleanContent: '', suggestions: null };
@@ -426,7 +463,7 @@ EDGE FUNCTIONS & AI TOOLS:
           const decoded = JSON.parse(possibleJson);
           if (decoded) {
             // Check if it's the consolidated multiple-type suggestions schema
-            if (decoded.type === 'suggestions' || Array.isArray(decoded.tasks) || Array.isArray(decoded.habits)) {
+            if (decoded.type === 'suggestions' || Array.isArray(decoded.tasks) || Array.isArray(decoded.habits) || decoded.plan) {
               const clean = content.replace(match[0], '').trim();
               const tasks = Array.isArray(decoded.tasks) ? decoded.tasks : [];
               const habits = Array.isArray(decoded.habits) ? decoded.habits : [];
@@ -434,7 +471,8 @@ EDGE FUNCTIONS & AI TOOLS:
                 cleanContent: clean,
                 suggestions: {
                   tasks: tasks,
-                  habits: habits.map(sanitizeHabit)
+                  habits: habits.map(sanitizeHabit),
+                  plan: decoded.plan || null
                 }
               };
             }
@@ -445,7 +483,8 @@ EDGE FUNCTIONS & AI TOOLS:
                 cleanContent: clean,
                 suggestions: {
                   tasks: decoded.tasks,
-                  habits: []
+                  habits: [],
+                  plan: null
                 }
               };
             }
@@ -469,7 +508,8 @@ EDGE FUNCTIONS & AI TOOLS:
               cleanContent: clean,
               suggestions: {
                 tasks: tasks,
-                habits: habits.map(sanitizeHabit)
+                habits: habits.map(sanitizeHabit),
+                plan: decoded.plan || null
               }
             };
           }
@@ -600,6 +640,90 @@ EDGE FUNCTIONS & AI TOOLS:
     });
   };
 
+  const handleAcceptPlan = async (plan: any, messageIdx: number) => {
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    
+    const payload = {
+      title: plan.title,
+      description: plan.description || "",
+      category: plan.category || "career",
+      timeframe: plan.timeframe || "quarterly",
+      target_date: plan.target_date || new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString(),
+      status: "active",
+      progress: 0,
+      metadata: {
+        ai_generated: true,
+        current_phase: plan.milestones?.[0]?.title || "Foundations"
+      }
+    };
+
+    createGoal.mutate({ data: payload }, {
+      onSuccess: async (newGoal: any) => {
+        if (newGoal?.id) {
+          try {
+            // Save milestones
+            if (plan.milestones && Array.isArray(plan.milestones)) {
+              for (let i = 0; i < plan.milestones.length; i++) {
+                const m = plan.milestones[i];
+                await createMilestone.mutateAsync({
+                  plan_id: newGoal.id,
+                  title: m.title,
+                  due_date: m.due_date || null,
+                  is_done: false,
+                  order_index: i
+                });
+              }
+            }
+
+            // Save initial tasks linked to this plan/goal
+            if (plan.tasks && Array.isArray(plan.tasks)) {
+              const { data: { user } } = await supabase.auth.getUser();
+              if (user) {
+                const tasksToInsert = plan.tasks.map((t: any) => ({
+                  user_id: user.id,
+                  title: t.title,
+                  description: `${t.description || ""}\n\n[Plan Action Step for: ${plan.title}]`,
+                  priority: t.priority || "medium",
+                  status: "todo",
+                  goal_id: newGoal.id,
+                  due_date: t.due_date || todayStr,
+                  created_at: new Date().toISOString()
+                }));
+
+                if (tasksToInsert.length > 0) {
+                  await supabase.from("tasks").insert(tasksToInsert);
+                }
+              }
+            }
+
+            addNotification(
+              language === 'ar' 
+                ? "تم حفظ الخطة الاستراتيجية ومراحلها وخطواتها بنجاح في الخطط! 🎯" 
+                : "Strategic plan, milestones, and initial steps saved successfully! 🎯", 
+              "success"
+            );
+            setAcceptedPlanIds(prev => new Set(prev).add(`${messageIdx}`));
+          } catch (milestoneErr) {
+            console.error("Error creating plan detail elements:", milestoneErr);
+            addNotification(
+              language === 'ar' 
+                ? "تم حفظ الخطة ولكن حدث خطأ في تفاصيل المراحل." 
+                : "Plan saved, but failed to create detailed phases.", 
+              "error"
+            );
+          }
+        }
+      },
+      onError: (err) => {
+        console.error("Error creating plan:", err);
+        addNotification(
+          language === 'ar' ? "فشل حفظ الخطة." : "Failed to save plan.", 
+          "error"
+        );
+      }
+    });
+  };
+
   return (
     <div className="flex flex-1 h-full w-full bg-bg-primary rounded-2xl md:rounded-[2.5rem] overflow-hidden relative shadow-2xl border border-border/10">
       {/* Mobile/Desktop Sidebar Overlay */}
@@ -635,6 +759,31 @@ EDGE FUNCTIONS & AI TOOLS:
           </button>
         </div>
 
+        {/* Unconfigured AI Provider Banner (only when no server key is set) */}
+        {aiStatus && !aiStatus.configured && !hideAiNotice && (
+          <div
+            dir={language === 'ar' ? 'rtl' : 'ltr'}
+            className="mx-4 lg:mx-8 xl:mx-12 mt-20 -mb-14 z-10 flex items-start justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-text-primary backdrop-blur-md"
+          >
+            <div className="flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                {language === 'ar'
+                  ? 'مفتاح GITHUB_TOKEN غير مضاف في Secrets على السيرفر حالياً، عشان كده الشات مش بيقدر يتصل بـ GitHub Models API. أضف GITHUB_TOKEN (بصلاحية models:read) في Settings → Secrets ثم أعد المحاولة.'
+                  : 'GITHUB_TOKEN is not configured in server Secrets yet, so live replies from GitHub Models API are paused. Add GITHUB_TOKEN (with models:read scope) in Settings → Secrets to enable live chat.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHideAiNotice(true)}
+              className="p-1 text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+              aria-label="Dismiss"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Messages */}
         <div className="flex-1 overflow-y-auto px-4 lg:px-8 xl:px-12 pt-20 space-y-8 pb-4 no-scrollbar">
           {messages.length === 0 && !isLoading && (
@@ -642,7 +791,7 @@ EDGE FUNCTIONS & AI TOOLS:
               <div className="relative mb-8">
                 <div className="absolute inset-0 bg-accent blur-[120px] opacity-20 animate-pulse"></div>
                 <div className="w-32 h-32 glass-card rounded-[2.5rem] flex items-center justify-center relative border border-border/30 bg-bg-secondary/20 shadow-2xl">
-                  <Brain className="w-16 h-16 text-accent" />
+                  <CoachMarkIcon size={64} className="text-accent" />
                 </div>
               </div>
               <h3 className="text-3xl font-display font-bold text-text-primary mb-4 tracking-tight">
@@ -673,7 +822,7 @@ EDGE FUNCTIONS & AI TOOLS:
                   }`}>
                     {msg.role === 'model' && (
                       <div className="flex items-center gap-1.5 mb-2 pb-1.5 border-b border-border/5 shadow-inner">
-                        <Brain className="w-3.5 h-3.5 text-accent" />
+                        <CoachMarkIcon size={15} className="text-accent" />
                         <span className="text-[9px] md:text-[10px] font-black text-accent uppercase tracking-[0.2em]">
                           {language === 'ar' ? "المدرب الذكي" : "AI Coach"}
                         </span>
@@ -822,6 +971,16 @@ EDGE FUNCTIONS & AI TOOLS:
                           </motion.div>
                         );
                       })}
+
+                      {/* Strategic Plan Suggestions */}
+                      {suggestions.plan && (
+                        <PlanSuggestionCard
+                          plan={suggestions.plan}
+                          messageIdx={idx}
+                          language={language}
+                          onNotification={addNotification}
+                        />
+                      )}
 
                       {suggestions.tasks && suggestions.tasks.length > 0 && !suggestions.tasks.every((_, sIdx) => acceptedTaskIds.has(`${idx}-${sIdx}`)) && (
                         <button

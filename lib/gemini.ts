@@ -1,8 +1,6 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
 
-const apiKey = typeof process !== 'undefined' ? process.env.GEMINI_API_KEY : undefined;
-
-// Client-side initialization removed for security. Use server-side proxy instead.
+// AI calls are strictly server-side via /api/chat and /api/smart-explain.
 export const ai = null as any;
 
 export const suggestTasksTool = {

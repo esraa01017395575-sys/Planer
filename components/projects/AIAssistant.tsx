@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Sparkles, BrainCircuit, CheckSquare, ListTodo, AlertTriangle, Play, HelpCircle, AlertCircle, Loader2 } from 'lucide-react';
+import { BrainCircuit, CheckSquare, ListTodo, AlertTriangle, Play, HelpCircle, AlertCircle, Loader2 } from 'lucide-react';
+import { SmartWandIcon } from '../ui/CoachIcons';
 import { Project, ProjectMilestone } from '../../types/projects';
 import { useAppContext } from '../../context/AppContext';
 
@@ -110,7 +111,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <>
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <SmartWandIcon size={14} />
                   <span>{isAr ? 'حلل التقدم' : 'Analyze Progress'}</span>
                 </>
               )}

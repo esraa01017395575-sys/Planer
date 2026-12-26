@@ -131,4 +131,18 @@ export interface Favorite {
   created_at: string;
 }
 
+export interface Insight {
+  id: string;
+  user_id: string;
+  period: 'weekly' | 'monthly' | 'daily';
+  period_start: string;
+  completion_rate?: number;
+  habit_score?: number;
+  best_day?: string;
+  weak_day?: string;
+  energy_peak?: 'morning' | 'afternoon' | 'evening' | 'night';
+  ai_feedback?: string;
+  generated_at?: string;
+}
+
 export * from './projects';

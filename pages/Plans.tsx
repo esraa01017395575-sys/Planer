@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAppContext } from "../context/AppContext";
 import { motion, AnimatePresence } from "framer-motion";
+import { AccentStarIcon, CoachMarkIcon } from "../components/ui/CoachIcons";
 import {
   Target,
   CheckCircle2,
@@ -13,7 +14,6 @@ import {
   Trash2,
   Calendar,
   Edit2,
-  Sparkles,
   Check,
   ListTodo,
   AlertCircle,
@@ -31,6 +31,7 @@ import {
   useGetPlanMilestones,
   useCreateTask,
 } from "../lib/hooks";
+import { MoodGoalsView } from "../components/mood/MoodGoalsView";
 
 const GOAL_CATEGORIES = [
   "career",
@@ -45,8 +46,9 @@ export const Plans = ({
 }: {
   onAskAI?: (content: string) => void;
 }) => {
-  const { t, language, addNotification } = useAppContext();
+  const { t, language, moodPreset, addNotification } = useAppContext();
   const isAr = language === "ar";
+  const isMood = moodPreset !== "classic";
   const { data: goals, loading, refetch } = useGetGoals();
   const { mutate: deleteGoal } = useDeleteGoal();
   const [location, setLocation] = useLocation();
@@ -123,6 +125,7 @@ export const Plans = ({
   const [editingGoal, setEditingGoal] = useState<any>(null);
   const [expandedPlanId, setExpandedPlanId] = useState<string | null>(null);
   const [addTaskGoal, setAddTaskGoal] = useState<any>(null);
+  const [deletingGoalId, setDeletingGoalId] = useState<string | null>(null);
 
   const toggleExpand = (id: string) => {
     setExpandedPlanId(expandedPlanId === id ? null : id);
@@ -133,17 +136,19 @@ export const Plans = ({
   };
 
   const handleDelete = (id: string) => {
-    if (confirm(t("confirmDelete"))) {
-      deleteGoal(
-        { id },
-        {
-          onSuccess: () => {
-            addNotification(t("note_deleted"), "success");
-            refetch();
-          },
+    deleteGoal(
+      { id },
+      {
+        onSuccess: () => {
+          addNotification(t("note_deleted") || "Plan deleted successfully", "success");
+          refetch();
+          setDeletingGoalId(null);
         },
-      );
-    }
+        onError: () => {
+          addNotification(language === 'ar' ? "فشل حذف الخطة" : "Failed to delete plan", "error");
+        }
+      },
+    );
   };
 
   if (loading) {
@@ -156,6 +161,16 @@ export const Plans = ({
 
   return (
     <div className="space-y-8">
+      {isMood ? (
+        <MoodGoalsView
+          goals={goals || []}
+          onAddGoal={() => setIsAdding(true)}
+          onEditGoal={(goal) => setEditingGoal(goal)}
+          onDeleteGoal={(goalId) => handleDelete(goalId)}
+          onRefetch={refetch}
+        />
+      ) : (
+        <>
       <header className="flex flex-col sm:flex-row items-center justify-between gap-4">
         <h1 className="text-3xl font-display font-bold text-text-primary tracking-tight">
           {t("long_term_plans")}
@@ -188,104 +203,6 @@ export const Plans = ({
         </div>
       </header>
 
-      {activeTab === "monthly" && (
-        <div className="bg-gradient-to-br from-accent/5 to-indigo-500/5 border border-accent/20 rounded-2xl p-6 md:p-8 space-y-6 mb-8 relative overflow-hidden backdrop-blur-xl animate-in fade-in duration-500">
-          <div className="absolute top-0 right-0 p-8 opacity-[0.03] select-none pointer-events-none">
-            <Sparkles size={160} className="text-accent" />
-          </div>
-
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-xs font-black tracking-widest text-accent uppercase mb-1 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                {isAr ? "الخطة الاستراتيجية الشهرية للذكاء الاصطناعي" : "MONTHLY AI STRATEGIC COACH"}
-              </h2>
-              <h1 className="text-xl md:text-2xl font-bold font-display text-text-primary tracking-tight">
-                {new Date().toLocaleDateString(language === "ar" ? "ar-EG" : "en-US", { month: "long", year: "numeric" })}
-              </h1>
-              <p className="text-xs text-text-secondary opacity-75 mt-1">
-                {isAr ? "توجيهات استراتيجية وأولويات مخصصة لبناء المسار المهني مع الكوتش." : "AI Coach strategic guidelines and prioritized roadmap for your profile."}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={generatingMonthly}
-              onClick={() => {
-                const mStr = new Date().toISOString().substring(0, 7) + "-01";
-                generateMonthlyPlan(mStr);
-              }}
-              className="w-full md:w-auto px-5 py-2.5 bg-accent hover:bg-accent-glow text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 shadow-md shadow-accent/15 cursor-pointer"
-            >
-              {generatingMonthly ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin animate-infinite" />
-                  <span>{isAr ? "جاري التوليد..." : "Generating Roadmap..."}</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? "توليد خارطة طريق مع الكوتش" : "Generate Coach Roadmap"}</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Display active monthly plan if present */}
-          {monthlyPlans && monthlyPlans.length > 0 ? (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-border/40">
-              <div className="lg:col-span-2 space-y-3">
-                <h4 className="text-xs font-black text-text-secondary uppercase tracking-wider">
-                  {isAr ? "ملخص الكوتش الاستراتيجي" : "Strategy Highlights"}
-                </h4>
-                <div className="text-sm leading-relaxed text-text-primary bg-bg-secondary/40 border border-border/20 rounded-xl p-4 md:p-5 italic font-sans whitespace-pre-line">
-                  {monthlyPlans[0].ai_summary}
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <h4 className="text-xs font-black text-text-secondary uppercase tracking-wider">
-                  {isAr ? "مجالات التركيز المقترحة" : "Core Focus Disciplines"}
-                </h4>
-                <div className="space-y-2.5">
-                  {Array.isArray(monthlyPlans[0].focus_areas) && monthlyPlans[0].focus_areas.length > 0 ? (
-                    monthlyPlans[0].focus_areas.map((focus: any, fIdx: number) => (
-                      <div key={fIdx} className="bg-bg-card/65 border border-border/30 rounded-xl p-3.5 hover:border-accent/30 transition-all flex items-start gap-3">
-                        <div className="w-2 h-2 rounded-full bg-accent mt-1.5 flex-shrink-0" />
-                        <div>
-                          <h5 className="text-xs font-bold text-text-primary leading-tight">
-                            {focus.title}
-                          </h5>
-                          <p className="text-[11px] text-text-secondary leading-normal mt-1">
-                            {focus.description}
-                          </p>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-text-secondary italic">
-                      {isAr ? "لا توجد مجالات تركيز مقترحة بعد." : "No explicit focus areas identified yet."}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            !generatingMonthly && (
-              <div className="border border-dashed border-border/70 rounded-xl p-8 text-center bg-bg-secondary/20">
-                <Sparkles className="w-8 h-8 text-accent/40 mx-auto mb-2.5" />
-                <p className="text-xs text-text-primary font-bold">
-                  {isAr ? "لم يتم توليد خارطة طريق لهذا الشهر بعد!" : "Navigate this month with high alignment!"}
-                </p>
-                <p className="text-[11px] text-text-secondary mt-1">
-                  {isAr ? "اضغط على زر التوليد في الأعلى ليساعدك الكوتش الذكي في وضع اتجاهاتك الاستراتيجية." : "Tap the generate button above to formulate your personalized strategic plan."}
-                </p>
-              </div>
-            )
-          )}
-        </div>
-      )}
-
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8 pb-12">
         {goals
           ?.filter((p) => p.timeframe === activeTab)
@@ -298,19 +215,57 @@ export const Plans = ({
               className={`glass-card p-8 space-y-6 group hover:border-accent/30 transition-all relative overflow-hidden flex flex-col ${expandedPlanId === goal.id ? "row-span-2 ring-2 ring-accent/20" : ""}`}
             >
               {/* Existing Card Content */}
-              <div className="absolute top-8 right-8 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all z-10">
-                <button
-                  onClick={() => setEditingGoal(goal)}
-                  className="p-2 text-text-secondary hover:text-accent transition-all bg-bg-primary rounded-lg border border-border"
-                >
-                  <Edit2 size={16} />
-                </button>
-                <button
-                  onClick={() => handleDelete(goal.id)}
-                  className="p-2 text-text-secondary hover:text-red-500 transition-all bg-bg-primary rounded-lg border border-border"
-                >
-                  <Trash2 size={16} />
-                </button>
+              <div className="absolute top-8 right-8 flex items-center gap-2 z-10">
+                {deletingGoalId === goal.id ? (
+                  <div className="flex items-center gap-1.5 bg-bg-primary p-1.5 rounded-xl border border-red-500/30 shadow-xl">
+                    <span className="text-[10px] text-red-400 font-extrabold px-1">
+                      {isAr ? "متأكد؟" : "Delete?"}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(goal.id);
+                      }}
+                      className="p-1 text-red-500 hover:bg-red-500/10 rounded-lg transition-all cursor-pointer"
+                      title={isAr ? "نعم، احذف" : "Yes, delete"}
+                    >
+                      <Check size={14} />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeletingGoalId(null);
+                      }}
+                      className="p-1 text-text-secondary hover:bg-bg-secondary rounded-lg transition-all cursor-pointer"
+                      title={isAr ? "إلغاء" : "Cancel"}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingGoal(goal);
+                      }}
+                      className="p-2 text-text-secondary hover:text-accent hover:border-accent/40 transition-all bg-bg-primary rounded-lg border border-border cursor-pointer"
+                      title={isAr ? "تعديل الخطة" : "Edit Plan"}
+                    >
+                      <Edit2 size={16} />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeletingGoalId(goal.id);
+                      }}
+                      className="p-2 text-text-secondary hover:text-red-500 hover:border-red-500/40 transition-all bg-bg-primary rounded-lg border border-border cursor-pointer"
+                      title={isAr ? "حذف الخطة" : "Delete Plan"}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
               </div>
 
               <div className="flex items-start justify-between">
@@ -401,9 +356,9 @@ export const Plans = ({
                     let stepsText = "";
                     try {
                       const { data: mData } = await supabase
-                        .from("plan_milestones")
+                        .from("milestones")
                         .select("title")
-                        .eq("plan_id", goal.id);
+                        .eq("goal_id", goal.id);
                       const { data: tData } = await supabase
                         .from("tasks")
                         .select("title, status")
@@ -470,6 +425,8 @@ export const Plans = ({
           </div>
         )}
       </div>
+        </>
+      )}
 
       <AnimatePresence>
         {addTaskGoal && (
@@ -532,6 +489,7 @@ export const Plans = ({
 
                 <AddPlanForm
                   editingGoal={editingGoal}
+                  defaultTimeframe={activeTab}
                   onClose={() => {
                     setIsAdding(false);
                     setEditingGoal(null);
@@ -567,6 +525,190 @@ const PlanDetails = ({
   const [tasks, setTasks] = useState<any[]>([]);
   const [tasksLoading, setTasksLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
+
+  const [schedulingTaskId, setSchedulingTaskId] = useState<string | null>(null);
+  const [scheduleDate, setScheduleDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [scheduleSlot, setScheduleSlot] = useState<string>("morning");
+
+  const handleConfirmSchedule = async (task: any) => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        addNotification(isAr ? "يرجى تسجيل الدخول أولاً" : "Please login first", "error");
+        return;
+      }
+
+      // 1. Update tasks table to mark daily_schedule with the date
+      const { error: tErr } = await supabase
+        .from("tasks")
+        .update({
+          daily_schedule: scheduleDate,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", task.id);
+
+      if (tErr) throw tErr;
+
+      // 2. Check if a daily_schedule record already exists for this task on this date
+      const { data: existing } = await supabase
+        .from("daily_schedule")
+        .select("id")
+        .eq("task_id", task.id)
+        .eq("date", scheduleDate);
+
+      if (!existing || existing.length === 0) {
+        const timeStr = scheduleSlot === 'morning' ? '09:00' : scheduleSlot === 'afternoon' ? '14:00' : '19:00';
+        const { error: sErr } = await supabase
+          .from("daily_schedule")
+          .insert({
+            user_id: user.id,
+            task_id: task.id,
+            date: scheduleDate,
+            start_time: timeStr,
+            slot: scheduleSlot,
+            status: task.status || 'todo',
+            order_index: 0
+          });
+        if (sErr) throw sErr;
+      }
+
+      addNotification(
+        isAr 
+          ? `تمت جدولة خطوة "${task.title}" لمهامك اليومية بتاريخ ${scheduleDate}! 📅` 
+          : `Step "${task.title}" scheduled to your daily tasks for ${scheduleDate}! 📅`,
+        "success"
+      );
+      setSchedulingTaskId(null);
+      fetchTasks(); // refresh task list
+    } catch (err) {
+      console.error("Scheduling error:", err);
+      addNotification(isAr ? "فشل جدولة الخطوة" : "Failed to schedule step", "error");
+    }
+  };
+
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null);
+  const [editMilestoneData, setEditMilestoneData] = useState({
+    title: "",
+    discription: "",
+    due_date: ""
+  });
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newMilestoneData, setNewMilestoneData] = useState({
+    title: "",
+    discription: "",
+    due_date: ""
+  });
+
+  const handleToggleMilestone = async (milestone: any) => {
+    const nextIsDone = !milestone.is_done;
+    try {
+      const { error } = await supabase
+        .from("milestones")
+        .update({ is_done: nextIsDone })
+        .eq("id", milestone.id);
+      if (error) throw error;
+      
+      addNotification(
+        isAr 
+          ? "تم تحديث حالة المرحلة الزمنية! 🎯" 
+          : "Milestone status updated! 🎯", 
+        "success"
+      );
+      refetchMilestones();
+    } catch (err) {
+      console.error(err);
+      addNotification(isAr ? "فشل تحديث حالة المرحلة" : "Failed to update milestone status", "error");
+    }
+  };
+
+  const handleStartEditMilestone = (milestone: any) => {
+    setEditingMilestoneId(milestone.id);
+    setEditMilestoneData({
+      title: milestone.title || "",
+      discription: milestone.discription || "",
+      due_date: milestone.due_date || ""
+    });
+  };
+
+  const handleSaveMilestoneEdit = async (milestoneId: string) => {
+    if (!editMilestoneData.title.trim()) {
+      addNotification(isAr ? "يرجى إدخال عنوان المرحلة" : "Title is required", "error");
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from("milestones")
+        .update({
+          title: editMilestoneData.title,
+          discription: editMilestoneData.discription,
+          due_date: editMilestoneData.due_date || null
+        })
+        .eq("id", milestoneId);
+      if (error) throw error;
+
+      addNotification(
+        isAr ? "تم تعديل المرحلة بنجاح! 🎯" : "Milestone updated successfully! 🎯",
+        "success"
+      );
+      setEditingMilestoneId(null);
+      refetchMilestones();
+    } catch (err) {
+      console.error(err);
+      addNotification(isAr ? "فشل حفظ المرحلة" : "Failed to save milestone", "error");
+    }
+  };
+
+  const handleDeleteMilestone = async (milestoneId: string) => {
+    try {
+      const { error } = await supabase
+        .from("milestones")
+        .delete()
+        .eq("id", milestoneId);
+      if (error) throw error;
+
+      addNotification(
+        isAr ? "تم حذف المرحلة بنجاح." : "Milestone deleted successfully.",
+        "success"
+      );
+      refetchMilestones();
+    } catch (err) {
+      console.error(err);
+      addNotification(isAr ? "فشل حذف المرحلة" : "Failed to delete milestone", "error");
+    }
+  };
+
+  const handleAddMilestoneDirect = async () => {
+    if (!newMilestoneData.title.trim()) {
+      addNotification(isAr ? "يرجى كتابة عنوان المرحلة" : "Please enter milestone title", "error");
+      return;
+    }
+
+    try {
+      const orderIdx = milestones?.length || 0;
+      const { error } = await supabase
+        .from("milestones")
+        .insert({
+          goal_id: goal.id,
+          title: newMilestoneData.title,
+          discription: newMilestoneData.discription,
+          due_date: newMilestoneData.due_date || null,
+          is_done: false,
+          order_index: orderIdx
+        });
+      if (error) throw error;
+
+      addNotification(
+        isAr ? "تمت إضافة المرحلة بنجاح! 🎯" : "Milestone added successfully! 🎯",
+        "success"
+      );
+      setNewMilestoneData({ title: "", discription: "", due_date: "" });
+      setShowAddForm(false);
+      refetchMilestones();
+    } catch (err) {
+      console.error(err);
+      addNotification(isAr ? "فشل إضافة المرحلة" : "Failed to add milestone", "error");
+    }
+  };
 
   const fetchTasks = async () => {
     try {
@@ -634,6 +776,40 @@ const PlanDetails = ({
         isAr ? "فشل تحديث حالة المهمة" : "Failed to update task status",
         "error",
       );
+    }
+  };
+
+  const handleDeleteTask = async (e: React.MouseEvent, taskId: string) => {
+    e.stopPropagation(); // prevent triggering click to toggle status
+    try {
+      const { error } = await supabase
+        .from("tasks")
+        .delete()
+        .eq("id", taskId);
+      if (error) throw error;
+
+      addNotification(
+        isAr ? "تم حذف الخطوة بنجاح." : "Step deleted successfully.",
+        "success"
+      );
+      
+      const updatedTasks = tasks.filter((t) => t.id !== taskId);
+      setTasks(updatedTasks);
+
+      const completedCount = updatedTasks.filter((t) => t.status === "done").length;
+      const totalCount = updatedTasks.length;
+      const nextProgress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+      const { error: gErr } = await supabase
+        .from("goals")
+        .update({ progress: nextProgress })
+        .eq("id", goal.id);
+      if (gErr) throw gErr;
+
+      onRefetchGoals();
+    } catch (err) {
+      console.error(err);
+      addNotification(isAr ? "فشل حذف الخطوة" : "Failed to delete step", "error");
     }
   };
 
@@ -706,7 +882,7 @@ const PlanDetails = ({
       {/* 1. Loading States */}
       {isUpdating && (
         <div className="p-6 bg-accent/5 border border-accent/20 rounded-2xl flex flex-col items-center justify-center gap-3 animate-pulse">
-          <Sparkles className="w-8 h-8 text-accent animate-spin" />
+          <CoachMarkIcon size={32} className="text-accent animate-spin" />
           <p className="text-xs font-bold text-accent">
             {isAr
               ? "جاري إعادة رسم الخطة والخطوات بالذكاء الاصطناعي..."
@@ -716,97 +892,480 @@ const PlanDetails = ({
       )}
 
       {/* 2. Milestones / Roadmap timeline */}
-      {!isUpdating &&
-        (milestonesLoading ? (
-          <div className="p-4 text-center">
-            <Loader2 className="w-5 h-5 animate-spin mx-auto text-accent" />
+      {!isUpdating && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-black uppercase tracking-wider text-text-secondary flex items-center gap-2 mb-2">
+              <Calendar className="w-4 h-4 text-accent" />
+              {isAr ? "مراحل ومحطات الخطة الزمنية" : "Timeframe Roadmap Phases"}
+            </h4>
+            <button
+              type="button"
+              onClick={() => setShowAddForm(!showAddForm)}
+              className="px-3 py-1 bg-accent/10 hover:bg-accent/20 text-accent text-[10px] font-black uppercase tracking-wider rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+            >
+              <Plus size={12} />
+              {isAr ? "إضافة مرحلة جديدة" : "Add Phase"}
+            </button>
           </div>
-        ) : (
-          milestones &&
-          milestones.length > 0 && (
-            <div className="space-y-4">
-              <h4 className="text-xs font-black uppercase tracking-wider text-text-secondary flex items-center gap-2 mb-2">
-                <Calendar className="w-4 h-4 text-accent" />
-                {isAr ? "مراحل الخطة الزمنية" : "Timeframe Roadmap"}
-              </h4>
-              <div
-                className={`relative pr-4 space-y-4 mr-1 ${isAr ? "border-r border-border/20 pl-0 pr-4" : "border-l border-border/20 pl-4 pr-0"}`}
-              >
-                {milestones.map((milestone, idx) => (
-                  <div key={milestone.id} className="relative">
-                    <span
-                      className={`absolute top-1.5 w-2 h-2 rounded-full bg-accent ring-4 ring-accent/10 ${isAr ? "-right-[20px]" : "-left-[20px]"}`}
-                    />
-                    <div className="space-y-1">
-                      <p
-                        className={`text-xs font-bold leading-none ${isAr ? "text-right" : "text-left"}`}
-                      >
-                        {isAr ? `المرحلة ${idx + 1}:` : `Phase ${idx + 1}:`}{" "}
-                        {milestone.title}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+
+          {/* Direct Add Form */}
+          {showAddForm && (
+            <div className="p-4 bg-bg-secondary/30 border border-accent/20 rounded-2xl space-y-3">
+              <p className="text-[10px] font-black uppercase tracking-wider text-accent text-right">
+                {isAr ? "إضافة مرحلة زمنية جديدة" : "Add New Roadmap Phase"}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={newMilestoneData.title}
+                  onChange={(e) => setNewMilestoneData({ ...newMilestoneData, title: e.target.value })}
+                  placeholder={isAr ? "عنوان المرحلة..." : "Phase Title..."}
+                  className="w-full bg-bg-primary border border-border/10 rounded-xl px-3 py-2 text-xs font-bold text-text-primary focus:border-accent outline-none"
+                />
+                <input
+                  type="date"
+                  value={newMilestoneData.due_date}
+                  onChange={(e) => setNewMilestoneData({ ...newMilestoneData, due_date: e.target.value })}
+                  className="w-full bg-bg-primary border border-border/10 rounded-xl px-3 py-2 text-xs font-bold text-accent focus:border-accent outline-none cursor-pointer"
+                />
+              </div>
+              <input
+                type="text"
+                value={newMilestoneData.discription}
+                onChange={(e) => setNewMilestoneData({ ...newMilestoneData, discription: e.target.value })}
+                placeholder={isAr ? "وصف المرحلة أو مدتها..." : "Phase description or duration..."}
+                className="w-full bg-bg-primary border border-border/10 rounded-xl px-3 py-2 text-xs text-text-secondary focus:border-accent outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm(false)}
+                  className="px-3 py-1.5 bg-bg-secondary text-text-secondary text-[10px] font-bold rounded-lg hover:bg-bg-secondary/80 transition-all cursor-pointer"
+                >
+                  {isAr ? "إلغاء" : "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddMilestoneDirect}
+                  className="px-4 py-1.5 bg-accent text-white text-[10px] font-black rounded-lg hover:opacity-90 transition-all cursor-pointer"
+                >
+                  {isAr ? "حفظ المرحلة" : "Save Phase"}
+                </button>
               </div>
             </div>
-          )
-        ))}
+          )}
 
-      {/* 3. Detailed Actions Checklist */}
-      {!isUpdating &&
-        !tasksLoading &&
-        (tasks && tasks.length > 0 ? (
-          <div className="space-y-4 pt-2">
-            <h4 className="text-xs font-black uppercase tracking-wider text-text-secondary flex items-center gap-2">
-              <ListTodo className="w-4 h-4 text-emerald-500" />
-              {isAr ? "الخطوات والمهام الذكية المترابطة" : "Linked Action Tasks & Steps"}
-            </h4>
-            <div className="grid grid-cols-1 gap-2">
-              {tasks.map((task) => {
-                const isCompleted = task.status === "done";
+          {milestonesLoading ? (
+            <div className="p-4 text-center">
+              <Loader2 className="w-5 h-5 animate-spin mx-auto text-accent" />
+            </div>
+          ) : milestones && milestones.length > 0 ? (
+            <div className="space-y-4">
+              {milestones.map((milestone, idx) => {
+                const isEditing = editingMilestoneId === milestone.id;
+                const isDone = milestone.is_done || false;
+                
+                // Get tasks belonging to this milestone/phase
+                const milestoneTasks = (tasks || []).filter((task) => {
+                  if (task.milestone_id === milestone.id) return true;
+                  const phaseTag = `[Phase: ${milestone.title}]`;
+                  if (task.description && task.description.includes(phaseTag)) return true;
+                  if (task.description && task.description.includes(milestone.title)) return true;
+                  return false;
+                });
+
                 return (
-                  <div
-                    key={task.id}
-                    onClick={() => handleToggleTask(task)}
-                    className={`p-4 rounded-xl border transition-all flex items-center justify-between cursor-pointer ${isCompleted ? "bg-bg-secondary/40 border-border/40 opacity-60" : "bg-bg-secondary/20 border-border hover:border-accent/40"}`}
+                  <div 
+                    key={milestone.id} 
+                    className={`p-5 rounded-2xl border transition-all ${isDone ? 'bg-bg-secondary/30 border-border/40 opacity-75' : 'bg-bg-secondary/20 border-border hover:border-accent/20'}`}
                   >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all ${isCompleted ? "bg-emerald-500 border-emerald-500 text-white" : "border-border group-hover:border-accent"}`}
-                      >
-                        {isCompleted && (
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        )}
-                      </div>
-                      <div className="text-right flex-1 min-w-0 pr-2">
-                        <p
-                          className={`text-xs font-bold ${isAr ? "text-right font-display" : "text-left"} ${isCompleted ? "line-through text-text-secondary w-full truncate" : "text-text-primary w-full truncate"}`}
-                        >
-                          {task.title}
-                        </p>
-                        {task.description && (
-                          <p
-                            className={`text-[10px] text-text-secondary mt-0.5 ${isAr ? "text-right font-sans w-full truncate" : "text-left w-full truncate"}`}
+                    {isEditing ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={editMilestoneData.title}
+                            onChange={(e) => setEditMilestoneData({ ...editMilestoneData, title: e.target.value })}
+                            className="sm:col-span-2 bg-bg-primary border border-border/10 rounded-lg px-2.5 py-1 text-xs font-bold text-text-primary"
+                            placeholder="Title"
+                          />
+                          <input
+                            type="date"
+                            value={editMilestoneData.due_date}
+                            onChange={(e) => setEditMilestoneData({ ...editMilestoneData, due_date: e.target.value })}
+                            className="bg-bg-primary border border-border/10 rounded-lg px-2.5 py-1 text-xs font-bold text-accent"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={editMilestoneData.discription}
+                          onChange={(e) => setEditMilestoneData({ ...editMilestoneData, discription: e.target.value })}
+                          className="w-full bg-bg-primary border border-border/10 rounded-lg px-2.5 py-1 text-xs text-text-secondary"
+                          placeholder="Description / Duration"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingMilestoneId(null)}
+                            className="px-2.5 py-1 bg-bg-secondary text-text-secondary text-[10px] font-bold rounded-md cursor-pointer"
                           >
-                            {task.description.split("\n\n")[0]}
-                          </p>
-                        )}
+                            {isAr ? "إلغاء" : "Cancel"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveMilestoneEdit(milestone.id)}
+                            className="px-3 py-1 bg-accent text-white text-[10px] font-bold rounded-md cursor-pointer"
+                          >
+                            {isAr ? "حفظ" : "Save"}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    <div>
-                      <span
-                        className={`text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg ${task.priority === "high" ? "bg-red-500/10 text-red-400 border border-red-500/10" : task.priority === "medium" ? "bg-amber-500/10 text-amber-400 border border-amber-500/10" : "bg-blue-500/10 text-blue-400 border border-blue-500/10"}`}
-                      >
-                        {task.priority || "medium"}
-                      </span>
-                    </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {/* Milestone header */}
+                        <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/40">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            <input
+                              type="checkbox"
+                              checked={isDone}
+                              onChange={() => handleToggleMilestone(milestone)}
+                              className="w-4.5 h-4.5 mt-0.5 rounded border-border text-accent focus:ring-accent cursor-pointer"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className={`text-sm font-extrabold ${isAr ? "text-right" : "text-left"} ${isDone ? "line-through text-text-secondary" : "text-text-primary"}`}>
+                                {isAr ? `المرحلة ${idx + 1}:` : `Phase ${idx + 1}:`} {milestone.title}
+                              </p>
+                              {milestone.discription && (
+                                <p className={`text-xs text-text-secondary mt-0.5 ${isAr ? "text-right" : "text-left"} ${isDone ? "line-through text-text-secondary/60" : ""}`}>
+                                  {milestone.discription}
+                                </p>
+                              )}
+                              {milestone.due_date && (
+                                <p className={`text-[10px] text-accent font-bold mt-1 flex items-center gap-1 ${isAr ? "justify-start flex-row-reverse" : "justify-start"}`}>
+                                  📅 {milestone.due_date}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          
+                          {/* Milestone Actions */}
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditMilestone(milestone)}
+                              className="p-1.5 text-text-secondary hover:text-accent hover:bg-accent/10 rounded-lg transition-all cursor-pointer"
+                              title={isAr ? "تعديل المرحلة" : "Edit Phase"}
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMilestone(milestone.id)}
+                              className="p-1.5 text-text-secondary hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all cursor-pointer"
+                              title={isAr ? "حذف المرحلة" : "Delete Phase"}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Milestone nested tasks */}
+                        <div className="pl-4 pr-1 space-y-2 border-l border-dashed border-border/55">
+                          <p className={`text-[10px] font-black uppercase tracking-wider text-text-secondary ${isAr ? "text-right" : "text-left"}`}>
+                            {isAr ? "خطوات العمل التنفيذية للمرحلة:" : "Phase Action Steps:"}
+                          </p>
+                          
+                          {milestoneTasks.length > 0 ? (
+                            <div className="space-y-2">
+                              {milestoneTasks.map((task) => {
+                                const isCompleted = task.status === "done";
+                                return (
+                                  <div
+                                    key={task.id}
+                                    className={`p-3 rounded-xl border transition-all ${isCompleted ? "bg-bg-secondary/40 border-border/40 opacity-60" : "bg-bg-secondary/15 border-border hover:border-accent/15"}`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2.5">
+                                      <div 
+                                        onClick={() => handleToggleTask(task)}
+                                        className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer"
+                                      >
+                                        <div
+                                          className={`w-4.5 h-4.5 mt-0.5 rounded border flex items-center justify-center transition-all ${isCompleted ? "bg-emerald-500 border-emerald-500 text-white" : "border-border hover:border-accent"}`}
+                                        >
+                                          {isCompleted && (
+                                            <Check className="w-3 h-3 stroke-[3]" />
+                                          )}
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <p className={`text-xs font-bold ${isAr ? "text-right font-display" : "text-left"} ${isCompleted ? "line-through text-text-secondary" : "text-text-primary"}`}>
+                                            {task.title}
+                                          </p>
+                                          {task.description && (
+                                            <p className={`text-[10px] text-text-secondary mt-0.5 ${isAr ? "text-right font-sans" : "text-left"}`}>
+                                              {task.description.split("\n\n")[0]}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                                        <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md ${task.priority === "high" ? "bg-red-500/10 text-red-400 border border-red-500/10" : task.priority === "medium" ? "bg-amber-500/10 text-amber-400 border border-amber-500/10" : "bg-blue-500/10 text-blue-400 border border-blue-500/10"}`}>
+                                          {task.priority || "medium"}
+                                        </span>
+
+                                        {/* Add to Daily Tasks Action */}
+                                        {task.daily_schedule ? (
+                                          <span 
+                                            className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/10 text-emerald-400 text-[8px] font-black rounded-md flex items-center gap-1"
+                                            title={isAr ? `مجدولة لـ ${task.daily_schedule}` : `Scheduled for ${task.daily_schedule}`}
+                                          >
+                                            📅 {task.daily_schedule}
+                                          </span>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSchedulingTaskId(task.id);
+                                              setScheduleDate(new Date().toISOString().split('T')[0]);
+                                            }}
+                                            className="p-1 bg-accent/10 text-accent hover:bg-accent/25 rounded-md transition-all cursor-pointer flex items-center gap-0.5"
+                                            title={isAr ? "إضافة لمهام اليوم" : "Schedule to daily tasks"}
+                                          >
+                                            <Calendar className="w-3 h-3" />
+                                            <span className="text-[8px] font-extrabold">{isAr ? "جدولة" : "Schedule"}</span>
+                                          </button>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          onClick={(e) => handleDeleteTask(e, task.id)}
+                                          className="p-1 text-text-secondary hover:text-red-500 hover:bg-red-500/10 rounded-md transition-all cursor-pointer"
+                                          title={isAr ? "حذف الخطوة" : "Delete Step"}
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* Inline scheduler form */}
+                                    {schedulingTaskId === task.id && (
+                                      <div className="mt-2.5 p-3 bg-bg-primary rounded-xl border border-accent/25 space-y-2 shadow-inner">
+                                        <p className={`text-[9px] font-black text-accent uppercase tracking-wider ${isAr ? "text-right" : "text-left"}`}>
+                                          {isAr ? "جدولة في المهام اليومية 📅" : "Schedule Daily Task 📅"}
+                                        </p>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                          <div className="flex flex-col gap-0.5">
+                                            <label className={`text-[8px] text-text-secondary font-black ${isAr ? "text-right" : "text-left"}`}>
+                                              {isAr ? "التاريخ المحدد:" : "Select Date:"}
+                                            </label>
+                                            <input
+                                              type="date"
+                                              value={scheduleDate}
+                                              onChange={(e) => setScheduleDate(e.target.value)}
+                                              className="bg-bg-secondary text-text-primary border border-border/40 rounded-lg px-2 py-1 text-[10px] font-bold"
+                                            />
+                                          </div>
+                                          <div className="flex flex-col gap-0.5">
+                                            <label className={`text-[8px] text-text-secondary font-black ${isAr ? "text-right" : "text-left"}`}>
+                                              {isAr ? "الفترة الزمنية:" : "Time Slot:"}
+                                            </label>
+                                            <select
+                                              value={scheduleSlot}
+                                              onChange={(e) => setScheduleSlot(e.target.value)}
+                                              className="bg-bg-secondary text-text-primary border border-border/40 rounded-lg px-2 py-1 text-[10px] font-bold"
+                                            >
+                                              <option value="morning">{isAr ? "صباحاً (09:00 ص)" : "Morning (09:00 AM)"}</option>
+                                              <option value="afternoon">{isAr ? "ظهراً (02:00 م)" : "Afternoon (02:00 PM)"}</option>
+                                              <option value="evening">{isAr ? "مساءً (07:00 م)" : "Evening (07:00 PM)"}</option>
+                                            </select>
+                                          </div>
+                                        </div>
+                                        <div className="flex justify-end gap-1.5 pt-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => setSchedulingTaskId(null)}
+                                            className="px-2 py-1 bg-bg-secondary text-text-secondary text-[9px] font-bold rounded cursor-pointer"
+                                          >
+                                            {isAr ? "إلغاء" : "Cancel"}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleConfirmSchedule(task)}
+                                            className="px-2.5 py-1 bg-accent text-white text-[9px] font-black rounded cursor-pointer"
+                                          >
+                                            {isAr ? "تأكيد الجدولة" : "Confirm"}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className={`text-[10px] text-text-secondary italic ${isAr ? "text-right" : "text-left"} py-2`}>
+                              {isAr ? "لا توجد خطوات عمل لهذه المرحلة بعد." : "No action steps generated for this phase yet."}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
+
+              {/* Render unassigned tasks if any exist */}
+              {(() => {
+                const unassignedTasks = (tasks || []).filter((task) => {
+                  return !milestones.some((m) => {
+                    if (task.milestone_id === m.id) return true;
+                    const phaseTag = `[Phase: ${m.title}]`;
+                    if (task.description && task.description.includes(phaseTag)) return true;
+                    if (task.description && task.description.includes(m.title)) return true;
+                    return false;
+                  });
+                });
+
+                if (unassignedTasks.length === 0) return null;
+
+                return (
+                  <div className="p-5 rounded-2xl border border-dashed border-border bg-bg-secondary/10 space-y-3">
+                    <p className={`text-xs font-black uppercase text-text-secondary flex items-center gap-1.5 ${isAr ? "justify-start flex-row-reverse" : "justify-start"}`}>
+                      <ListTodo className="w-4 h-4 text-accent" />
+                      {isAr ? "خطوات ومهام عمل عامة" : "General Roadmap Steps"}
+                    </p>
+                    <div className="space-y-2">
+                      {unassignedTasks.map((task) => {
+                        const isCompleted = task.status === "done";
+                        return (
+                          <div
+                            key={task.id}
+                            className={`p-3 rounded-xl border transition-all ${isCompleted ? "bg-bg-secondary/40 border-border/40 opacity-60" : "bg-bg-secondary/15 border-border hover:border-accent/15"}`}
+                          >
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div 
+                                onClick={() => handleToggleTask(task)}
+                                className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer"
+                              >
+                                <div
+                                  className={`w-4.5 h-4.5 mt-0.5 rounded border flex items-center justify-center transition-all ${isCompleted ? "bg-emerald-500 border-emerald-500 text-white" : "border-border hover:border-accent"}`}
+                                >
+                                  {isCompleted && (
+                                    <Check className="w-3 h-3 stroke-[3]" />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className={`text-xs font-bold ${isAr ? "text-right font-display" : "text-left"} ${isCompleted ? "line-through text-text-secondary" : "text-text-primary"}`}>
+                                    {task.title}
+                                  </p>
+                                  {task.description && (
+                                    <p className={`text-[10px] text-text-secondary mt-0.5 ${isAr ? "text-right font-sans" : "text-left"}`}>
+                                      {task.description.split("\n\n")[0]}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 flex-shrink-0">
+                                <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md ${task.priority === "high" ? "bg-red-500/10 text-red-400 border border-red-500/10" : task.priority === "medium" ? "bg-amber-500/10 text-amber-400 border border-amber-500/10" : "bg-blue-500/10 text-blue-400 border border-blue-500/10"}`}>
+                                  {task.priority || "medium"}
+                                </span>
+
+                                {/* Add to Daily Tasks Action */}
+                                {task.daily_schedule ? (
+                                  <span 
+                                    className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/10 text-emerald-400 text-[8px] font-black rounded-md flex items-center gap-1"
+                                    title={isAr ? `مجدولة لـ ${task.daily_schedule}` : `Scheduled for ${task.daily_schedule}`}
+                                  >
+                                    📅 {task.daily_schedule}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSchedulingTaskId(task.id);
+                                      setScheduleDate(new Date().toISOString().split('T')[0]);
+                                    }}
+                                    className="p-1 bg-accent/10 text-accent hover:bg-accent/25 rounded-md transition-all cursor-pointer flex items-center gap-0.5"
+                                    title={isAr ? "إضافة لمهام اليوم" : "Schedule to daily tasks"}
+                                  >
+                                    <Calendar className="w-3 h-3" />
+                                    <span className="text-[8px] font-extrabold">{isAr ? "جدولة" : "Schedule"}</span>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDeleteTask(e, task.id)}
+                                  className="p-1 text-text-secondary hover:text-red-500 hover:bg-red-500/10 rounded-md transition-all cursor-pointer"
+                                  title={isAr ? "حذف الخطوة" : "Delete Step"}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Inline scheduler form */}
+                            {schedulingTaskId === task.id && (
+                              <div className="mt-2.5 p-3 bg-bg-primary rounded-xl border border-accent/25 space-y-2 shadow-inner">
+                                <p className={`text-[9px] font-black text-accent uppercase tracking-wider ${isAr ? "text-right" : "text-left"}`}>
+                                  {isAr ? "جدولة في المهام اليومية 📅" : "Schedule Daily Task 📅"}
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="flex flex-col gap-0.5">
+                                    <label className={`text-[8px] text-text-secondary font-black ${isAr ? "text-right" : "text-left"}`}>
+                                      {isAr ? "التاريخ المحدد:" : "Select Date:"}
+                                    </label>
+                                    <input
+                                      type="date"
+                                      value={scheduleDate}
+                                      onChange={(e) => setScheduleDate(e.target.value)}
+                                      className="bg-bg-secondary text-text-primary border border-border/40 rounded-lg px-2 py-1 text-[10px] font-bold"
+                                    />
+                                  </div>
+                                  <div className="flex flex-col gap-0.5">
+                                    <label className={`text-[8px] text-text-secondary font-black ${isAr ? "text-right" : "text-left"}`}>
+                                      {isAr ? "الفترة الزمنية:" : "Time Slot:"}
+                                    </label>
+                                    <select
+                                      value={scheduleSlot}
+                                      onChange={(e) => setScheduleSlot(e.target.value)}
+                                      className="bg-bg-secondary text-text-primary border border-border/40 rounded-lg px-2 py-1 text-[10px] font-bold"
+                                    >
+                                      <option value="morning">{isAr ? "صباحاً (09:00 ص)" : "Morning (09:00 AM)"}</option>
+                                      <option value="afternoon">{isAr ? "ظهراً (02:00 م)" : "Afternoon (02:00 PM)"}</option>
+                                      <option value="evening">{isAr ? "مساءً (07:00 م)" : "Evening (07:00 PM)"}</option>
+                                    </select>
+                                  </div>
+                                </div>
+                                <div className="flex justify-end gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSchedulingTaskId(null)}
+                                    className="px-2 py-1 bg-bg-secondary text-text-secondary text-[9px] font-bold rounded cursor-pointer"
+                                  >
+                                    {isAr ? "إلغاء" : "Cancel"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmSchedule(task)}
+                                    className="px-2.5 py-1 bg-accent text-white text-[9px] font-black rounded cursor-pointer"
+                                  >
+                                    {isAr ? "تأكيد الجدولة" : "Confirm"}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
-          </div>
-        ) : (
-          !milestones?.length && (
+          ) : (
             <div className="p-6 bg-amber-500/5 border border-amber-500/10 rounded-2xl flex items-center gap-3 text-amber-400 text-xs font-bold justify-center">
               <AlertCircle className="w-5 h-5 flex-shrink-0" />
               <span>
@@ -815,8 +1374,9 @@ const PlanDetails = ({
                   : "No roadmap or detailed steps have been generated for this plan yet."}
               </span>
             </div>
-          )
-        ))}
+          )}
+        </div>
+      )}
 
       {/* 4. Actions controls */}
       <div className="p-4 bg-bg-secondary border border-dashed border-border rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -837,9 +1397,9 @@ const PlanDetails = ({
             onClick={handleUpdateViaAI}
             disabled={isUpdating}
             type="button"
-            className="px-4 py-2.5 bg-accent hover:bg-accent-glow text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2 disabled:opacity-50"
+            className="px-4 py-2.5 bg-accent hover:bg-accent/90 text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2 disabled:opacity-50"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <AccentStarIcon size={14} />
             {isAr ? "تحديث الخطة بالذكاء الاصطناعي" : "Update plan via AI"}
           </button>
         </div>
@@ -850,15 +1410,17 @@ const PlanDetails = ({
 
 const AddPlanForm = ({
   editingGoal,
+  defaultTimeframe = "monthly",
   onClose,
 }: {
   editingGoal?: any;
+  defaultTimeframe?: "monthly" | "quarterly" | "half_year" | "yearly";
   onClose: () => void;
 }) => {
   const { t, language, addNotification } = useAppContext();
   const createGoal = useCreateGoal();
   const updateGoal = useUpdateGoal();
-  const createMilestone = useCreateMilestone();
+  const isAr = language === "ar";
 
   const calculateTargetDate = (timeframe: string) => {
     const today = new Date();
@@ -876,7 +1438,7 @@ const AddPlanForm = ({
   const [formData, setFormData] = useState({
     title: editingGoal?.title || "",
     description: editingGoal?.description || "",
-    type: (editingGoal?.timeframe || "monthly") as
+    type: (editingGoal?.timeframe || defaultTimeframe || "monthly") as
       | "monthly"
       | "quarterly"
       | "half_year"
@@ -884,10 +1446,58 @@ const AddPlanForm = ({
     category: editingGoal?.category || "",
     targetDate: editingGoal?.target_date
       ? new Date(editingGoal.target_date)
-      : calculateTargetDate(editingGoal?.timeframe || "monthly"),
-    milestones: [] as { title: string; dueDate?: string }[],
+      : calculateTargetDate(editingGoal?.timeframe || defaultTimeframe || "monthly"),
+    milestones: [] as {
+      id?: string;
+      title: string;
+      dueDate?: string;
+      discription?: string;
+      is_done?: boolean;
+      tasks?: { title: string; description?: string; priority?: string }[];
+    }[],
     useAI: false,
   });
+
+  const [generatingMilestones, setGeneratingMilestones] = useState(false);
+
+  useEffect(() => {
+    if (editingGoal?.id) {
+      const loadMilestones = async () => {
+        const { data, error } = await supabase
+          .from("milestones")
+          .select("*")
+          .eq("goal_id", editingGoal.id)
+          .order("order_index", { ascending: true });
+        if (!error && data) {
+          const milestonesWithTasks = await Promise.all(
+            data.map(async (m) => {
+              const { data: tData } = await supabase
+                .from("tasks")
+                .select("*")
+                .eq("milestone_id", m.id);
+              return {
+                id: m.id,
+                title: m.title || "",
+                dueDate: m.due_date || "",
+                discription: m.discription || "",
+                is_done: m.is_done || false,
+                tasks: tData ? tData.map((t: any) => ({
+                  title: t.title || "",
+                  description: t.description || "",
+                  priority: t.priority || "medium"
+                })) : []
+              };
+            })
+          );
+          setFormData((prev) => ({
+            ...prev,
+            milestones: milestonesWithTasks,
+          }));
+        }
+      };
+      loadMilestones();
+    }
+  }, [editingGoal]);
 
   const handleTimeframeChange = (type: any) => {
     setFormData((prev) => ({
@@ -900,7 +1510,7 @@ const AddPlanForm = ({
   const addMilestone = () => {
     setFormData((prev) => ({
       ...prev,
-      milestones: [...prev.milestones, { title: "", dueDate: "" }],
+      milestones: [...prev.milestones, { title: "", dueDate: "", discription: "", is_done: false, tasks: [] }],
     }));
   };
 
@@ -911,13 +1521,128 @@ const AddPlanForm = ({
     }));
   };
 
-  const updateMilestone = (index: number, field: string, value: string) => {
+  const updateMilestone = (index: number, field: string, value: any) => {
     setFormData((prev) => ({
       ...prev,
       milestones: prev.milestones.map((m, i) =>
         i === index ? { ...m, [field]: value } : m,
       ),
     }));
+  };
+
+  const addTaskToMilestone = (milestoneIndex: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      milestones: prev.milestones.map((m, i) =>
+        i === milestoneIndex
+          ? {
+              ...m,
+              tasks: [...(m.tasks || []), { title: "", description: "", priority: "medium" }]
+            }
+          : m
+      ),
+    }));
+  };
+
+  const removeTaskFromMilestone = (milestoneIndex: number, taskIndex: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      milestones: prev.milestones.map((m, i) =>
+        i === milestoneIndex
+          ? {
+              ...m,
+              tasks: (m.tasks || []).filter((_, tIdx) => tIdx !== taskIndex)
+            }
+          : m
+      ),
+    }));
+  };
+
+  const updateTaskInMilestone = (milestoneIndex: number, taskIndex: number, field: string, value: any) => {
+    setFormData((prev) => ({
+      ...prev,
+      milestones: prev.milestones.map((m, i) =>
+        i === milestoneIndex
+          ? {
+              ...m,
+              tasks: (m.tasks || []).map((t, tIdx) =>
+                tIdx === taskIndex ? { ...t, [field]: value } : t
+              )
+            }
+          : m
+      ),
+    }));
+  };
+
+  const handleAIGenerateInForm = async () => {
+    if (!formData.title || formData.title.trim().length < 3) {
+      addNotification(
+        isAr 
+          ? "يرجى كتابة عنوان الخطة أولاً (3 أحرف على الأقل)" 
+          : "Please write a plan title first (at least 3 characters)", 
+        "error"
+      );
+      return;
+    }
+
+    try {
+      setGeneratingMilestones(true);
+      const res = await fetch("/api/goals/generate-milestones-ai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: formData.title,
+          description: formData.description,
+          timeframe: formData.type,
+          category: formData.category,
+        }),
+      });
+
+      if (res.ok) {
+        const result = await res.json();
+        if (result && Array.isArray(result.milestones)) {
+          const mappedMilestones = result.milestones.map((m: any) => ({
+            title: m.title || "",
+            dueDate: m.dueDate || "",
+            discription: m.discription || "",
+            is_done: false,
+            tasks: Array.isArray(m.tasks) ? m.tasks.map((t: any) => ({
+              title: t.title || "",
+              description: t.description || "",
+              priority: t.priority || "medium"
+            })) : []
+          }));
+
+          setFormData((prev) => ({
+            ...prev,
+            milestones: mappedMilestones,
+          }));
+
+          addNotification(
+            isAr 
+              ? "تم توليد المراحل والمهام بنجاح! يمكنك مراجعتها وتعديلها الآن بالأسفل." 
+              : "Roadmap draft generated! You can now customize and adjust the phases and tasks below.", 
+            "success"
+          );
+        } else {
+          throw new Error("Invalid format returned from AI");
+        }
+      } else {
+        throw new Error("Failed to call generation API");
+      }
+    } catch (err) {
+      console.error("AI Generation in form failed:", err);
+      addNotification(
+        isAr 
+          ? "فشل توليد الخطة بالذكاء الاصطناعي. يرجى المحاولة مرة أخرى." 
+          : "AI generation failed. Please try again.", 
+        "error"
+      );
+    } finally {
+      setGeneratingMilestones(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -940,7 +1665,7 @@ const AddPlanForm = ({
       status: "active",
       progress: editingGoal?.progress || 0,
       metadata: {
-        ai_generated: formData.useAI,
+        ai_generated: formData.milestones.some(m => m.tasks && m.tasks.length > 0),
         current_phase: "Foundations",
       },
     };
@@ -949,8 +1674,74 @@ const AddPlanForm = ({
       updateGoal.mutate(
         { id: editingGoal.id, data: payload },
         {
-          onSuccess: () => {
-            addNotification("Plan updated! 🎯", "success");
+          onSuccess: async () => {
+            try {
+              const { data: { user } } = await supabase.auth.getUser();
+              if (!user) throw new Error("No user logged in");
+
+              // Delete old milestones
+              await supabase
+                .from("milestones")
+                .delete()
+                .eq("goal_id", editingGoal.id);
+
+              // We also delete the old tasks linked to this goal.
+              await supabase
+                .from("tasks")
+                .delete()
+                .eq("goal_id", editingGoal.id);
+
+              // Insert current milestones & tasks
+              if (formData.milestones.length > 0) {
+                for (let i = 0; i < formData.milestones.length; i++) {
+                  const m = formData.milestones[i];
+                  const { data: insertedMilestone, error: mErr } = await supabase
+                    .from("milestones")
+                    .insert({
+                      goal_id: editingGoal.id,
+                      title: m.title || `Phase ${i + 1}`,
+                      is_done: m.is_done || false,
+                      order_index: i,
+                      discription: m.discription || "",
+                      due_date: m.dueDate || null,
+                    })
+                    .select()
+                    .single();
+
+                  if (mErr) {
+                    console.error("Error inserting milestone on edit:", mErr);
+                    continue;
+                  }
+
+                  if (insertedMilestone && m.tasks && m.tasks.length > 0) {
+                    const tasksPayload = m.tasks.filter(t => t.title).map((t) => ({
+                      user_id: user.id,
+                      title: t.title,
+                      description: `${t.description || ""}\n\n[Phase: ${insertedMilestone.title}]`,
+                      priority: t.priority || "medium",
+                      status: "todo",
+                      goal_id: editingGoal.id,
+                      milestone_id: insertedMilestone.id,
+                      due_date: m.dueDate || new Date().toISOString().split('T')[0],
+                      created_at: new Date().toISOString()
+                    }));
+
+                    const { error: tErr } = await supabase.from("tasks").insert(tasksPayload);
+                    if (tErr) {
+                      const tasksWithoutMilestoneId = tasksPayload.map(({ milestone_id, ...rest }: any) => rest);
+                      await supabase.from("tasks").insert(tasksWithoutMilestoneId);
+                    }
+                  }
+                }
+              }
+            } catch (err) {
+              console.error("Error during editing milestones:", err);
+            }
+
+            addNotification(
+              language === "ar" ? "تم تحديث الخطة بنجاح! 🎯" : "Plan updated successfully! 🎯",
+              "success",
+            );
             onClose();
           },
         },
@@ -959,74 +1750,63 @@ const AddPlanForm = ({
       createGoal.mutate(
         { data: payload },
         {
-          onSuccess: (newGoal: any) => {
-            if (formData.useAI && newGoal?.id) {
-              addNotification(
-                language === "ar"
-                  ? "تم إنشاء الخطة! جاري تفتيت الأهداف بالذكاء الاصطناعي... 🤖"
-                  : "Plan created! AI is generating your milestones & tasks... 🤖",
-                "info",
-              );
-              fetch(`/api/goals/${newGoal.id}/generate-ai-plan`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "x-user-id": newGoal.user_id,
-                },
-                body: JSON.stringify({
-                  title: formData.title,
-                  description: formData.description,
-                  timeframe: formData.type,
-                  category: formData.category,
-                }),
-              })
-                .then((res) => {
-                  if (res.ok) {
-                    addNotification(
-                      language === "ar"
-                        ? "اكتمل التوليد! تم تفتيت الخطة بنجاح وإضافة الخطوات والمهام لقائمتك. 🚀"
-                        : "AI Generation Complete! Roadmaps and action tasks are now live in your list! 🚀",
-                      "success",
-                    );
-                  } else {
-                    console.error("AI Plan fail");
+          onSuccess: async (newGoal: any) => {
+            if (!newGoal?.id) return;
+            try {
+              if (formData.milestones.length > 0) {
+                for (let i = 0; i < formData.milestones.length; i++) {
+                  const m = formData.milestones[i];
+                  const { data: insertedMilestone, error: mErr } = await supabase
+                    .from("milestones")
+                    .insert({
+                      goal_id: newGoal.id,
+                      title: m.title || `Phase ${i + 1}`,
+                      is_done: m.is_done || false,
+                      order_index: i,
+                      discription: m.discription || "",
+                      due_date: m.dueDate || null,
+                    })
+                    .select()
+                    .single();
+
+                  if (mErr) {
+                    console.error("Error inserting milestone:", mErr);
+                    continue;
                   }
-                  onClose();
-                })
-                .catch((err) => {
-                  console.error(err);
-                  onClose();
-                });
-            } else if (
-              !formData.useAI &&
-              formData.milestones.length > 0 &&
-              newGoal?.id
-            ) {
-              Promise.all(
-                formData.milestones.map((m, i) =>
-                  createMilestone.mutateAsync({
-                    plan_id: newGoal.id,
-                    title: m.title,
-                    due_date: m.dueDate || null,
-                    is_done: false,
-                    order_index: i,
-                  }),
-                ),
-              ).then(() => {
-                addNotification(
-                  language === "ar"
-                    ? "تم إنشاء الخطة والمراحل بنجاح! 🎯"
-                    : "Plan and milestones created successfully! 🎯",
-                  "success",
-                );
-                onClose();
-              });
-            } else {
+
+                  if (insertedMilestone && m.tasks && m.tasks.length > 0) {
+                    const tasksPayload = m.tasks.filter(t => t.title).map((t) => ({
+                      user_id: newGoal.user_id,
+                      title: t.title,
+                      description: `${t.description || ""}\n\n[Phase: ${insertedMilestone.title}]`,
+                      priority: t.priority || "medium",
+                      status: "todo",
+                      goal_id: newGoal.id,
+                      milestone_id: insertedMilestone.id,
+                      due_date: m.dueDate || new Date().toISOString().split('T')[0],
+                      created_at: new Date().toISOString()
+                    }));
+
+                    const { error: tErr } = await supabase.from("tasks").insert(tasksPayload);
+                    if (tErr) {
+                      const tasksWithoutMilestoneId = tasksPayload.map(({ milestone_id, ...rest }: any) => rest);
+                      await supabase.from("tasks").insert(tasksWithoutMilestoneId);
+                    }
+                  }
+                }
+              }
               addNotification(
                 language === "ar"
-                  ? "تم إنشاء الخطة بنجاح! 🎯"
-                  : "Plan created successfully! 🎯",
+                  ? "تم إنشاء الخطة والمراحل بنجاح! 🎯"
+                  : "Plan and milestones created successfully! 🎯",
                 "success",
+              );
+              onClose();
+            } catch (err) {
+              console.error("Error saving milestones & tasks:", err);
+              addNotification(
+                language === "ar" ? "تم إنشاء الخطة ولكن فشل حفظ المراحل" : "Plan created, but failed to save milestones",
+                "error"
               );
               onClose();
             }
@@ -1151,84 +1931,178 @@ const AddPlanForm = ({
         </div>
       </div>
 
-      {/* 6. Milestones */}
-      {!formData.useAI && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <label className="text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary ml-1">
-              Break it into milestones (optional)
-            </label>
-            <button
-              type="button"
-              onClick={addMilestone}
-              className="text-[10px] font-black uppercase tracking-widest text-accent hover:underline flex items-center gap-1"
-            >
-              <Plus className="w-3 h-3" /> Add milestone
-            </button>
+      {/* AI Generate Panel inside the form */}
+      <div className="p-6 bg-gradient-to-br from-accent/5 to-indigo-500/5 border border-accent/20 rounded-[2rem] space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="p-3 bg-accent text-white rounded-2xl">
+            <CoachMarkIcon size={20} className="animate-pulse" />
           </div>
-          <div className="space-y-3">
+          <div className="flex-1">
+            <h4 className="text-sm font-bold text-text-primary">
+              {language === 'ar' ? "توليد الخطة بالذكاء الاصطناعي" : "Generate Milestones & Tasks with AI"}
+            </h4>
+            <p className="text-xs text-text-secondary mt-1 leading-relaxed">
+              {language === 'ar'
+                ? "سأقوم بتوليد خطة مرحلية تفصيلية مع قائمة خطوات عمل مخصصة لهدفك هذا، ليمكنك تعديلها وتخصيصها بالكامل."
+                : "I will instantly analyze your goal to draft a phased timeline and specific action tasks that you can fully customize."}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={generatingMilestones}
+          onClick={handleAIGenerateInForm}
+          className="w-full py-3.5 bg-accent hover:bg-accent/90 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-lg shadow-accent/10"
+        >
+          {generatingMilestones ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>{language === 'ar' ? "جاري التفتيت الذكي..." : "Drafting roadmap..."}</span>
+            </>
+          ) : (
+            <>
+              <AccentStarIcon size={16} />
+              <span>{language === 'ar' ? "توليد المراحل والمهام المقترحة" : "Generate Proposed Roadmap & Steps"}</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* 6. Milestones & Tasks list */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <label className="text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary ml-1">
+            {language === 'ar' ? "مراحل الخطة والمحطات الزمنية" : "Break it into milestones"}
+          </label>
+          <button
+            type="button"
+            onClick={addMilestone}
+            className="text-[10px] font-black uppercase tracking-widest text-accent hover:underline flex items-center gap-1 font-bold"
+          >
+            <Plus className="w-3 h-3" /> {language === 'ar' ? "إضافة مرحلة" : "Add milestone"}
+          </button>
+        </div>
+
+        {formData.milestones.length === 0 ? (
+          <div className="text-xs text-text-secondary italic text-center py-8 bg-bg-secondary/20 rounded-2xl border border-dashed border-border/60">
+            {language === 'ar' 
+              ? "لا توجد مراحل مضافة بعد. استخدم مولد الخطة بالذكاء الاصطناعي بالأعلى أو اضغط على 'إضافة مرحلة' للبدء يدوياً." 
+              : "No milestones added yet. Use the AI generator above or click 'Add milestone' to start manually."}
+          </div>
+        ) : (
+          <div className="space-y-4">
             {formData.milestones.map((m, idx) => (
               <div
                 key={idx}
-                className="flex items-center gap-3 bg-bg-secondary/30 p-2 rounded-2xl border border-border"
+                className="bg-bg-secondary/30 p-5 rounded-2xl border border-border space-y-4 relative"
               >
-                <input
-                  type="text"
-                  value={m.title}
-                  onChange={(e) =>
-                    updateMilestone(idx, "title", e.target.value)
-                  }
-                  placeholder={`Milestone ${idx + 1}`}
-                  className="flex-1 bg-transparent border-none text-sm font-bold placeholder:opacity-30 focus:ring-0"
-                />
-                <input
-                  type="date"
-                  value={m.dueDate}
-                  onChange={(e) =>
-                    updateMilestone(idx, "dueDate", e.target.value)
-                  }
-                  className="bg-transparent border-none text-[10px] font-bold text-text-secondary focus:ring-0 cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeMilestone(idx)}
-                  className="p-2 text-text-secondary hover:text-red-500 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                {/* Milestone Details */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={m.is_done || false}
+                      onChange={(e) =>
+                        updateMilestone(idx, "is_done", e.target.checked)
+                      }
+                      className="w-4 h-4 rounded border-border text-accent focus:ring-accent cursor-pointer"
+                    />
+                    <input
+                      type="text"
+                      value={m.title}
+                      onChange={(e) =>
+                        updateMilestone(idx, "title", e.target.value)
+                      }
+                      placeholder={language === 'ar' ? `المرحلة ${idx + 1}` : `Milestone ${idx + 1}`}
+                      className="flex-1 bg-transparent border-none text-sm font-bold placeholder:opacity-30 focus:ring-0 p-0 text-text-primary"
+                    />
+                    <input
+                      type="text"
+                      value={m.dueDate || ""}
+                      onChange={(e) =>
+                        updateMilestone(idx, "dueDate", e.target.value)
+                      }
+                      placeholder={language === 'ar' ? "تاريخ/مدة" : "Due/Duration"}
+                      className="bg-transparent border-none text-[11px] font-bold text-accent placeholder:text-accent/40 focus:ring-0 cursor-pointer p-0 w-24 text-right"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeMilestone(idx)}
+                      className="p-1.5 text-text-secondary hover:text-red-500 transition-colors"
+                      title={language === 'ar' ? "حذف المرحلة" : "Delete Milestone"}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div>
+                    <input
+                      type="text"
+                      value={m.discription || ""}
+                      onChange={(e) =>
+                        updateMilestone(idx, "discription", e.target.value)
+                      }
+                      placeholder={language === 'ar' ? 'وصف أو مدة هذه المرحلة...' : 'Milestone description or duration...'}
+                      className="w-full bg-bg-primary/30 border border-border/10 rounded-xl px-3 py-1.5 text-xs text-text-secondary focus:border-accent focus:outline-none focus:ring-0"
+                    />
+                  </div>
+                </div>
+
+                {/* Milestone Tasks list */}
+                <div className="pl-6 border-l-2 border-accent/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[9px] font-black uppercase tracking-wider text-text-secondary">
+                      {language === 'ar' ? "المهام والخطوات التنفيذية لهذه المرحلة" : "Action steps for this milestone"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => addTaskToMilestone(idx)}
+                      className="text-[9px] font-black uppercase tracking-widest text-accent hover:text-accent/80 flex items-center gap-0.5 font-bold"
+                    >
+                      <Plus className="w-2.5 h-2.5" /> {language === 'ar' ? "إضافة خطوة" : "Add step"}
+                    </button>
+                  </div>
+
+                  {(!m.tasks || m.tasks.length === 0) ? (
+                    <p className="text-[10px] text-text-secondary italic opacity-60">
+                      {language === 'ar' ? "لا توجد خطوات عمل مضافة لهذه المرحلة." : "No tasks added to this milestone yet."}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {m.tasks.map((task, tIdx) => (
+                        <div key={tIdx} className="flex items-center gap-2 bg-bg-primary/20 p-2 rounded-xl border border-border/30">
+                          <input
+                            type="text"
+                            value={task.title}
+                            onChange={(e) => updateTaskInMilestone(idx, tIdx, "title", e.target.value)}
+                            placeholder={language === 'ar' ? `خطوة عمل ${tIdx + 1}` : `Action step ${tIdx + 1}`}
+                            className="flex-1 bg-transparent border-none text-xs font-semibold focus:ring-0 p-0 text-text-primary placeholder:opacity-30"
+                          />
+                          <select
+                            value={task.priority || "medium"}
+                            onChange={(e) => updateTaskInMilestone(idx, tIdx, "priority", e.target.value)}
+                            className="bg-bg-secondary/40 border border-border/20 rounded-lg text-[10px] font-bold text-text-secondary px-2 py-1 focus:ring-0 focus:outline-none cursor-pointer"
+                          >
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => removeTaskFromMilestone(idx, tIdx)}
+                            className="p-1 text-text-secondary hover:text-red-500 transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* 7. AI Toggle */}
-      <div
-        onClick={() => setFormData({ ...formData, useAI: !formData.useAI })}
-        className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${formData.useAI ? "bg-accent/5 border-accent shadow-inner" : "bg-bg-secondary/30 border-border opacity-70 hover:opacity-100"}`}
-      >
-        <div className="flex items-center gap-3">
-          <div
-            className={`p-3 rounded-xl ${formData.useAI ? "bg-accent text-white" : "bg-bg-secondary text-text-secondary"}`}
-          >
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-sm font-bold text-text-primary">
-              Let AI generate milestones and tasks
-            </p>
-            <p className="text-[10px] font-bold text-text-secondary uppercase tracking-tight">
-              Fully automated roadmap
-            </p>
-          </div>
-        </div>
-        <div
-          className={`w-12 h-6 rounded-full p-1 transition-all ${formData.useAI ? "bg-accent" : "bg-bg-secondary"}`}
-        >
-          <div
-            className={`w-4 h-4 rounded-full bg-white transition-all ${formData.useAI ? "translate-x-6" : "translate-x-0"}`}
-          />
-        </div>
+        )}
       </div>
 
       {/* Footer Buttons */}

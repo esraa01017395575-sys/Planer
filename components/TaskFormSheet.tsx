@@ -33,7 +33,7 @@ export const TaskFormSheet: React.FC<TaskFormSheetProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { t, language, addNotification } = useAppContext();
+  const { t, language, addNotification, requestConfirm } = useAppContext();
   const { mutate: updateTask, isPending: isUpdating } = useUpdateTask();
   const { mutate: createTask, isPending: isCreating } = useCreateTask();
   const { mutate: deleteTask } = useDeleteTask();
@@ -127,9 +127,43 @@ export const TaskFormSheet: React.FC<TaskFormSheetProps> = ({
 
       if (!response.ok) throw new Error("API request failed");
       const data = await response.json();
-      const generated = JSON.parse(data.text || "[]");
-      const newSubtasks = generated.map((tStr: string) => ({
-        id: Math.random().toString(36).substr(2, 9),
+      const rawText = String(data?.text || "[]").trim();
+      const cleaned = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
+      let generated: unknown = [];
+      try {
+        generated = JSON.parse(cleaned);
+      } catch {
+        const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
+        if (arrayMatch) {
+          generated = JSON.parse(arrayMatch[0]);
+        } else {
+          throw new Error("Invalid subtasks format returned");
+        }
+      }
+
+      const items = Array.isArray(generated)
+        ? generated
+            .map((item) =>
+              typeof item === "string"
+                ? item.trim()
+                : typeof item === "object" && item !== null && "title" in item
+                  ? String((item as any).title || "").trim()
+                  : ""
+            )
+            .filter(Boolean)
+        : [];
+
+      if (items.length === 0) {
+        throw new Error("No subtasks generated");
+      }
+
+      const newSubtasks = items.map((tStr: string) => ({
+        id: Math.random().toString(36).slice(2, 11),
         title: tStr,
         completed: false,
       }));
@@ -153,8 +187,15 @@ export const TaskFormSheet: React.FC<TaskFormSheetProps> = ({
     }
   };
 
-  const handleDeleteTask = (id: string) => {
-    if (confirm("Are you sure you want to delete this task?")) {
+  const handleDeleteTask = async (id: string) => {
+    const ok = await requestConfirm({
+      title: language === 'ar' ? 'حذف المهمة' : 'Delete task',
+      message: language === 'ar' ? 'هل أنت متأكد من حذف هذه المهمة؟' : 'Are you sure you want to delete this task?',
+      confirmText: language === 'ar' ? 'حذف' : 'Delete',
+      cancelText: language === 'ar' ? 'إلغاء' : 'Cancel',
+      danger: true,
+    });
+    if (ok) {
       deleteTask(
         { id },
         {

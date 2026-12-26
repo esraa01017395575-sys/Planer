@@ -1,15 +1,17 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useAppContext } from '../context/AppContext';
+import { supabase } from '../lib/supabase';
 import { 
   useGetNotes, useCreateNote, useUpdateNote, useDeleteNote, 
   useGetNoteSections, useCreateNoteSection,
   useGetTasks, useGetHabits, useGetDailySchedule, useToggleFavorite
 } from '../lib/hooks';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, Grid, List, Pin, MoreVertical, StickyNote, FolderPlus, Trash2, X, Loader2, Folder, AtSign, Star, Edit2, Check, Calendar, Heart, Sparkles } from 'lucide-react';
+import { Plus, Search, Grid, List, Pin, MoreVertical, StickyNote, FolderPlus, Trash2, X, Loader2, Folder, AtSign, Star, Edit2, Check, Calendar, Heart, Paperclip, FileText, Image, ExternalLink } from 'lucide-react';
+import { AccentStarIcon } from '../components/ui/CoachIcons';
 
 export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) => void }) => {
-  const { t, language, addNotification } = useAppContext();
+  const { t, language, addNotification, requestConfirm } = useAppContext();
   const { data: notesData, loading: isLoading, refetch } = useGetNotes();
   const { toggleFavorite } = useToggleFavorite();
   const { data: sectionsData, loading: sectionsLoading, refetch: refetchSections } = useGetNoteSections();
@@ -28,6 +30,62 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
   const [isAddingSection, setIsAddingSection] = useState(false);
   const [newSectionName, setNewSectionName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Attachment and Upload states
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [currentAttachments, setCurrentAttachments] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (editingNote) {
+      const attachmentsStr = editingNote.attachments || '';
+      if (attachmentsStr) {
+        setCurrentAttachments(attachmentsStr.split(',').filter(Boolean));
+      } else {
+        setCurrentAttachments([]);
+      }
+    } else {
+      setCurrentAttachments([]);
+    }
+    setSelectedFiles([]);
+  }, [editingNote, isAdding]);
+
+  const isImageUrl = (url: string) => {
+    if (!url) return false;
+    return /\.(jpeg|jpg|gif|png|webp|svg)/i.test(url) || url.includes('image');
+  };
+
+  const uploadAttachment = async (file: File) => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Not authenticated");
+
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${user.id}/${Date.now()}.${fileExt}`;
+      const filePath = `${fileName}`;
+
+      const { data, error } = await supabase.storage
+        .from('attachments')
+        .upload(filePath, file, {
+          cacheControl: '3600',
+          upsert: true
+        });
+
+      if (error) {
+        throw error;
+      }
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('attachments')
+        .getPublicUrl(filePath);
+
+      return publicUrl;
+    } catch (err: any) {
+      console.error("Error uploading attachment:", err);
+      addNotification("Failed to upload attachment: " + err.message, "error");
+      return null;
+    }
+  };
 
   // Mentions state
   const [mentionQuery, setMentionQuery] = useState('');
@@ -142,8 +200,15 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
     });
   };
 
-  const handleDeleteNote = (id: string) => {
-    if (confirm(t('confirm_delete_note'))) {
+  const handleDeleteNote = async (id: string) => {
+    const confirmed = await requestConfirm({
+      title: language === 'ar' ? 'حذف الملاحظة' : 'Delete note',
+      message: t('confirm_delete_note'),
+      confirmText: t('delete'),
+      cancelText: t('cancel'),
+      danger: true,
+    });
+    if (confirmed) {
       deleteNote({ id }, {
         onSuccess: () => {
           addNotification(t('note_deleted'), "success");
@@ -248,6 +313,40 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                 >
                   {note.content}
                 </p>
+                 {note.attachments && (() => {
+                  const items = note.attachments.split(',').filter(Boolean);
+                  if (items.length === 0) return null;
+                  return (
+                    <div className="space-y-1.5 w-full">
+                      {items.map((item: string, i: number) => (
+                        <div key={i} className="rounded-xl overflow-hidden border border-border/40 bg-bg-secondary/20 max-h-24 flex items-center justify-center cursor-pointer relative group/img" onClick={() => setEditingNote(note)}>
+                          {isImageUrl(item) ? (
+                            <img 
+                              src={item} 
+                              alt="Attachment" 
+                              referrerPolicy="no-referrer"
+                              className="w-full h-16 object-cover hover:scale-105 transition-all duration-300"
+                            />
+                          ) : (
+                            <a 
+                              href={item} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="p-2 w-full flex items-center gap-2 text-[10px] font-bold text-accent hover:underline bg-bg-secondary/40"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Paperclip className="w-3.5 h-3.5 shrink-0 text-accent" />
+                              <span className="truncate flex-1">
+                                {item.split('/').pop() || `Attachment ${i + 1}`}
+                              </span>
+                              <ExternalLink className="w-3 h-3 shrink-0 text-text-secondary" />
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
                 <div className="flex items-center justify-between pt-4 border-t border-border/50">
                   <div className="flex flex-col">
                     <span className="text-[10px] font-bold text-text-secondary uppercase tracking-widest opacity-60">
@@ -289,7 +388,7 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                        className="p-1.5 text-text-secondary hover:text-amber-500 hover:bg-amber-500/10 rounded-lg transition-colors"
                        title="Send to AI"
                     >
-                       <Sparkles className="w-4 h-4" />
+                       <AccentStarIcon size={16} />
                     </button>
                     <button 
                       onClick={(e) => { e.stopPropagation(); onPinNote(note); }}
@@ -325,23 +424,40 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                 initial={{ opacity: 0, scale: 0.9, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.9, y: 20 }}
-                className="bg-bg-primary border border-border rounded-[2.5rem] w-full max-w-lg p-8 relative shadow-2xl"
+                className="bg-bg-primary border border-border rounded-3xl w-full max-w-md p-5 md:p-6 relative shadow-2xl max-h-[90vh] overflow-y-auto scrollbar-thin"
                 onClick={e => e.stopPropagation()}
               >
-                <button onClick={() => { setIsAdding(false); setEditingNote(null); }} className="absolute top-6 right-6 p-2 h-10 w-10 flex items-center justify-center bg-bg-secondary rounded-xl hover:scale-110 transition-all">
-                  <X className="w-5 h-5 text-text-secondary" />
+                <button onClick={() => { setIsAdding(false); setEditingNote(null); }} className="absolute top-4 right-4 p-1.5 h-8 w-8 flex items-center justify-center bg-bg-secondary rounded-lg hover:scale-105 transition-all">
+                  <X className="w-4 h-4 text-text-secondary" />
                 </button>
 
-                <h2 className="text-3xl font-display font-bold text-text-primary mb-8">{editingNote ? t('edit_note') : t('new_note')}</h2>
+                <h2 className="text-xl font-display font-bold text-text-primary mb-4 pr-8">{editingNote ? t('edit_note') : t('new_note')}</h2>
 
-                <form onSubmit={async (e) => {
+                 <form onSubmit={async (e) => {
                   e.preventDefault();
                   const form = e.target as HTMLFormElement;
                   const formData = new FormData(form);
+                  
+                  let attachmentsUrl = currentAttachments.join(',');
+                  if (selectedFiles.length > 0) {
+                    setIsUploading(true);
+                    const uploadedUrls: string[] = [];
+                    for (const file of selectedFiles) {
+                      const url = await uploadAttachment(file);
+                      if (url) {
+                        uploadedUrls.push(url);
+                      }
+                    }
+                    setIsUploading(false);
+                    const combined = [...currentAttachments, ...uploadedUrls].filter(Boolean);
+                    attachmentsUrl = combined.join(',');
+                  }
+
                   const noteData = {
                     title: formData.get('title'),
                     content: formData.get('content'),
                     section_id: formData.get('section_id') || null,
+                    attachments: attachmentsUrl
                   };
 
                   if (editingNote) {
@@ -361,8 +477,8 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                       }
                     });
                   }
-                }} className="space-y-6">
-                  <div className="space-y-2">
+                }} className="space-y-4">
+                  <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-text-secondary uppercase tracking-widest ml-1">Title</label>
                     <input 
                       name="title"
@@ -370,17 +486,17 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                       required
                       autoFocus
                       defaultValue={editingNote?.title}
-                      className="w-full bg-bg-secondary/50 border border-border rounded-2xl py-4 px-6 text-text-primary outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all font-bold text-lg"
+                      className="w-full bg-bg-secondary/50 border border-border rounded-xl py-2.5 px-4 text-text-primary outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all font-bold text-base"
                       placeholder="Note title..."
                     />
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-text-secondary uppercase tracking-widest ml-1">Section</label>
                     <select 
                       name="section_id"
                       defaultValue={editingNote?.section_id || ""}
-                      className="w-full bg-bg-secondary/50 border border-border rounded-2xl py-4 px-6 text-text-primary outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all font-bold"
+                      className="w-full bg-bg-secondary/50 border border-border rounded-xl py-2.5 px-4 text-text-primary outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all font-bold text-sm"
                     >
                       <option value="">No Section</option>
                       {sectionsData.map(sec => (
@@ -389,7 +505,7 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                     </select>
                   </div>
 
-                  <div className="space-y-2 relative">
+                  <div className="space-y-1.5 relative">
                     <label className="text-[10px] font-bold text-text-secondary uppercase tracking-widest ml-1 flex items-center gap-2">
                       Content 
                       <span className="opacity-40 font-normal normal-case">(Use @ to link tasks)</span>
@@ -399,8 +515,8 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                       ref={textareaRef}
                       onChange={handleTextChange}
                       defaultValue={editingNote?.content}
-                      rows={8}
-                      className="w-full bg-bg-secondary/50 border border-border rounded-2xl py-4 px-6 text-text-primary outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all resize-none font-medium leading-relaxed"
+                      rows={4}
+                      className="w-full bg-bg-secondary/50 border border-border rounded-xl py-2.5 px-4 text-text-primary outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all resize-none font-medium leading-relaxed text-sm"
                       placeholder="Write your thoughts..."
                     />
                     
@@ -409,7 +525,7 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                         <motion.div 
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
-                          className="absolute bottom-full left-0 w-full bg-bg-card border border-border rounded-2xl shadow-2xl overflow-hidden mb-2 z-50 max-h-48 overflow-y-auto"
+                          className="absolute bottom-full left-0 w-full bg-bg-card border border-border rounded-xl shadow-2xl overflow-hidden mb-2 z-50 max-h-40 overflow-y-auto"
                         >
                           <div className="p-2 border-b border-border bg-bg-secondary/50 text-[10px] font-bold uppercase tracking-widest text-text-secondary">
                             Links / Mentions
@@ -419,30 +535,110 @@ export const Notes = ({ onPinNote: propsOnPinNote }: { onPinNote?: (note: any) =
                               key={`${item.type}-${item.id}`}
                               type="button"
                               onClick={() => insertMention(item)}
-                              className="w-full px-4 py-3 flex items-center gap-3 hover:bg-accent hover:text-white transition-all text-left border-b border-border last:border-b-0"
+                              className="w-full px-3 py-2 flex items-center gap-2 hover:bg-accent hover:text-white transition-all text-left border-b border-border last:border-b-0 text-xs"
                             >
-                              <div className={`p-1.5 rounded-lg bg-bg-secondary text-text-secondary ${item.type === 'task' ? 'text-blue-500 bg-blue-500/10' : 'text-emerald-500 bg-emerald-500/10'}`}>
+                              <div className={`p-1 rounded bg-bg-secondary text-text-secondary ${item.type === 'task' ? 'text-blue-500 bg-blue-500/10' : 'text-emerald-500 bg-emerald-500/10'}`}>
                                 <AtSign className="w-3 h-3" />
                               </div>
-                              <div className="flex flex-col">
-                                <span className="text-sm font-bold">{item.title}</span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-bold truncate">{item.title}</span>
                                 <span className="text-[8px] uppercase font-bold opacity-60 tracking-widest">{item.type}</span>
                               </div>
                             </button>
                           )) : (
-                            <div className="p-4 text-center text-xs text-text-secondary italic">No matches found</div>
+                            <div className="p-3 text-center text-xs text-text-secondary italic">No matches found</div>
                           )}
                         </motion.div>
                       )}
                     </AnimatePresence>
                   </div>
 
+                  {/* Attachment Section */}
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-bold text-text-secondary uppercase tracking-widest ml-1 flex items-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5" />
+                      Attachments
+                    </label>
+                    
+                    {/* Existing Attachments */}
+                    {currentAttachments.length > 0 && (
+                      <div className="space-y-1.5">
+                        {currentAttachments.map((url, idx) => (
+                          <div key={`exist-${idx}`} className="flex items-center justify-between p-2.5 bg-accent/5 border border-dashed border-accent/20 rounded-xl">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {isImageUrl(url) ? (
+                                <Image className="w-3.5 h-3.5 text-accent shrink-0" />
+                              ) : (
+                                <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
+                              )}
+                              <a href={url} target="_blank" rel="noreferrer" className="text-xs font-bold text-accent truncate hover:underline text-left">
+                                {url.split('/').pop() || `Attachment ${idx + 1}`}
+                              </a>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setCurrentAttachments(prev => prev.filter((_, i) => i !== idx))}
+                              className="p-1 hover:bg-red-500/10 text-red-500 rounded-md transition-colors cursor-pointer shrink-0"
+                              title="Remove"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Newly Selected Files */}
+                    {selectedFiles.length > 0 && (
+                      <div className="space-y-1.5">
+                        {selectedFiles.map((file, idx) => (
+                          <div key={`new-${idx}`} className="flex items-center justify-between p-2.5 bg-bg-secondary/50 border border-border rounded-xl">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-3.5 h-3.5 text-text-secondary shrink-0" />
+                              <span className="text-xs font-medium text-text-primary truncate">{file.name}</span>
+                              <span className="text-[9px] text-text-secondary shrink-0">({(file.size / 1024).toFixed(1)} KB)</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFiles(prev => prev.filter((_, i) => i !== idx))}
+                              className="p-1 hover:bg-bg-secondary text-text-secondary rounded-md transition-colors cursor-pointer shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* File Upload Box */}
+                    <div className="relative border border-dashed border-border hover:border-accent/40 rounded-xl p-3.5 flex flex-col items-center justify-center cursor-pointer bg-bg-secondary/20 hover:bg-bg-secondary/40 transition-all">
+                      <input
+                        type="file"
+                        multiple
+                        onChange={(e) => {
+                          if (e.target.files) {
+                            const newFiles = Array.from(e.target.files);
+                            setSelectedFiles(prev => [...prev, ...newFiles]);
+                          }
+                        }}
+                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                      />
+                      <Paperclip className="w-5 h-5 text-text-secondary mb-1" />
+                      <span className="text-xs font-bold text-text-secondary text-center">
+                        {language === "ar" ? "اضغط لرفع ملفات أو صور متعددة" : "Click to upload multiple files or images"}
+                      </span>
+                      <span className="text-[9px] text-text-secondary/60 mt-0.5">
+                        Max size 10MB per file
+                      </span>
+                    </div>
+                  </div>
+
                   <button 
                     type="submit"
-                    disabled={isCreating}
-                    className="w-full bg-accent text-white py-5 rounded-3xl font-bold shadow-2xl shadow-accent/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    disabled={isCreating || isUploading}
+                    className="w-full bg-accent text-white py-3 rounded-2xl font-bold shadow-2xl shadow-accent/20 hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 text-sm mt-2"
                   >
-                    {isCreating ? <Loader2 className="w-5 h-5 animate-spin" /> : editingNote ? t('update') : t('save_note')}
+                    {isCreating || isUploading ? <Loader2 className="w-4 h-4 animate-spin" /> : editingNote ? t('update') : t('save_note')}
                   </button>
                 </form>
               </motion.div>

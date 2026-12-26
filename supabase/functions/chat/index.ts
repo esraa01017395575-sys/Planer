@@ -92,14 +92,31 @@ Deno.serve(async (req) => {
         yesterday.setDate(yesterday.getDate() - 1)
         const yesterdayStr = yesterday.toISOString().split('T')[0]
 
-        // Today Tasks
-        const { data: tTasks } = await supabase.from('tasks').select('title, status, priority').eq('user_id', userId).eq('due_date', todayStr)
+        // Today Tasks (scheduled or due today)
+        const { data: tTasks } = await supabase
+          .from('tasks')
+          .select('title, status, priority, scheduled_time, daily_schedule, due_date')
+          .eq('user_id', userId)
+          .or(`due_date.eq.${todayStr},daily_schedule.eq.${todayStr}`)
+          
         if (tTasks && tTasks.length > 0) {
-          todayPendingTasks = tTasks.filter(t => t.status !== 'done').map(t => `- ${t.title} [الأهمية: ${t.priority}]`).join('\n')
+          todayPendingTasks = tTasks
+            .filter(t => t.status !== 'done')
+            .map(t => {
+              const timeStr = t.scheduled_time ? ` [الوقت: ${t.scheduled_time}]` : ''
+              const scheduleType = t.daily_schedule === todayStr ? ' (مجدولة لليوم)' : ' (تاريخ الاستحقاق اليوم)'
+              return `- ${t.title}${timeStr} [الأهمية: ${t.priority || 'عادية'}]${scheduleType}`
+            })
+            .join('\n')
         }
 
         // Yesterday Tasks (completed and skipped)
-        const { data: yTasks } = await supabase.from('tasks').select('title, status').eq('user_id', userId).eq('due_date', yesterdayStr)
+        const { data: yTasks } = await supabase
+          .from('tasks')
+          .select('title, status')
+          .eq('user_id', userId)
+          .or(`due_date.eq.${yesterdayStr},daily_schedule.eq.${yesterdayStr}`)
+          
         if (yTasks && yTasks.length > 0) {
           const completed = yTasks.filter(t => t.status === 'done').map(t => `- ${t.title}`)
           const skipped = yTasks.filter(t => t.status !== 'done').map(t => `- ${t.title}`)
@@ -112,14 +129,39 @@ Deno.serve(async (req) => {
           todayHabitStreaks = dbHabits.map(h => `- ${h.title}: (سلسلة أيام: ${h.current_streak || 0})`).join('\n')
         }
 
-        // Active projects
-        let dbProjRes = await supabase.from('long_term_plans').select('title, status, current_phase').eq('user_id', userId)
-        if (dbProjRes.error) {
-          dbProjRes = await supabase.from('goals').select('title, status').eq('user_id', userId)
+        // Active plans & goals aggregated
+        let activeGoals: any[] = []
+        
+        // 1. Fetch from goals
+        const { data: goalsData } = await supabase.from('goals').select('title, status, timeframe, progress').eq('user_id', userId)
+        if (goalsData && goalsData.length > 0) {
+          activeGoals = [...activeGoals, ...goalsData.map((g: any) => ({
+            title: g.title,
+            status: g.status || 'نشط',
+            timeframe: g.timeframe || 'monthly',
+            progress: g.progress || 0,
+            type: 'هدف'
+          }))]
         }
-        const dbProj = dbProjRes.data
-        if (dbProj && dbProj.length > 0) {
-          activeLongTermPlans = dbProj.map(p => `- ${p.title} (${p.status || 'نشط'}) ${p.current_phase ? `- المرحلة الحالية: ${p.current_phase}` : ''}`).join('\n')
+        
+        // 2. Fetch from long_term_plans
+        const { data: plansData } = await supabase.from('long_term_plans').select('title, status, current_phase').eq('user_id', userId)
+        if (plansData && plansData.length > 0) {
+          activeGoals = [...activeGoals, ...plansData.map((p: any) => ({
+            title: p.title,
+            status: p.status || 'نشط',
+            current_phase: p.current_phase || '',
+            type: 'خطة طويلة المدى'
+          }))]
+        }
+
+        if (activeGoals.length > 0) {
+          activeLongTermPlans = activeGoals.map((p: any) => {
+            const progressStr = p.progress !== undefined ? ` (تقدم: ${p.progress}%)` : ''
+            const typeStr = `[${p.type}]`
+            const phaseStr = p.current_phase ? ` - المرحلة: ${p.current_phase}` : ''
+            return `- ${typeStr} ${p.title} (${p.status})${progressStr}${phaseStr}`
+          }).join('\n')
         }
       } catch (dbErr) {
         console.error("DB Context aggregation failed inside Edge Function:", dbErr)
@@ -143,7 +185,11 @@ ${profileDetails}
 [خطط ومشاريع بعيدة المدى ومراحل متبقية]
 ${activeLongTermPlans || "لا يوجد مشاريع مسجلة حالياً."}
 
-[مهام اليوم المعلق�    // 4. Build System Prompts strictly serverless in Edge Function (no exposure to client/server.ts)
+[مهام اليوم المعلقة]
+${todayPendingTasks || "لا يوجد مهام معلقة لليوم."}
+    `;
+
+    // 4. Build System Prompts strictly serverless in Edge Function (no exposure to client/server.ts)
     // Load conversation history from `chat_messages` table matched by the `sessionId` (if provided)
     let chatHistory: Array<{ role: 'user' | 'model', content: string }> = [];
     if (sessionId && !sessionId.startsWith('temp_')) {
@@ -301,9 +347,14 @@ Core Coaching Philosophy & Behavior:
     * Monthly Sprints (خطوات الشهر الحالي): Actionable focus themes.
     * Weekly/Daily integration: Translating milestones into direct daily Tasks and Habits.
   - Walk the user through these horizons step-by-step, helping them organize active plans.
+  - CONVERSATIONAL LONG-TERM PLAN CREATION FLOW:
+    * If a user mentions a goal (e.g., "I want to learn backend in 2 months" or "I want to start a fitness journey"), you MUST ask 2-3 clarifying questions (such as: current level? daily hours available? is the deadline flexible?) before generating the final plan.
+    * Once they reply with details, generate a structured plan with phases (weeks/months) and actionable tasks.
+    * Ask explicitly: "Save this as your active plan?" / "أحفظ الخطة دي كخطة نشطة يا بطل؟"
+    * ALWAYS append a JSON block with the "plan" schema nested under "type": "suggestions" so the client can save it automatically in their /plans page!
 
 - Edge Functions & Interactive Suggestion Cards:
-  - You possess database integration capabilities. If — and only if — the user agrees to a set of Tasks or Habits, append a JSON code block in the following format at the very end of your message to render interactive, beautiful action cards.
+  - You possess database integration capabilities. If — and only if — the user agrees to a set of Tasks or Habits, or if a Long-term Plan is finalized, append a JSON code block in the following format at the very end of your message to render interactive, beautiful action cards.
   - CRITICAL RULES (PREVENT DUPLICATION & CONFLICTS):
     * You MUST study and cross-reference the user's active tasks and habits list in the provided context BEFORE creating any suggestions.
     * DO NOT suggest or propose any tasks (with similar names) or habits that already exist in the user's list. Focus ONLY on proposing totally new, fresh, distinct steps or routines, or asking them to modify/upgrade existing ones without creating duplicate records.
@@ -338,7 +389,22 @@ Core Coaching Philosophy & Behavior:
       "xp_per_complete": 10,
       "reason": "سبب محفز بأقل من سطر لبناء هذه العادة"
     }
-  ]
+  ],
+  "plan": {
+    "title": "Learn Backend Development",
+    "description": "Comprehensive roadmap to master Node.js, Express, and Databases over 2 months.",
+    "timeframe": "quarterly",
+    "category": "career",
+    "milestones": [
+      { "title": "Phase 1: Foundations", "due_date": "2026-07-15", "duration": "Week 1-2" },
+      { "title": "Phase 2: Express & DBs", "due_date": "2026-07-30", "duration": "Week 3-4" },
+      { "title": "Phase 3: Projects", "due_date": "2026-08-31", "duration": "Week 5-8" }
+    ],
+    "tasks": [
+      { "title": "Read Express routing docs", "priority": "high", "due_date": "2026-07-05", "description": "Read routing, middleware, and request/response lifecycle docs" },
+      { "title": "Install Node.js & write Hello World", "priority": "high", "due_date": "2026-07-01", "description": "Set up local Node.js environment and write a basic http server" }
+    ]
+  }
 }
 \`\`\`
 
@@ -357,7 +423,7 @@ Response Guidelines & Formatting:
     }
 
     // Build Gemini contents
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`;
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
     
     let promptText = `سؤال/طلب المستخدم الحالي: "${prompt}"
 

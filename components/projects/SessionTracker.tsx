@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, RotateCcw, Save, Trash2, Clock, ThumbsUp, Frown, Sparkles } from 'lucide-react';
+import { Play, Pause, RotateCcw, Save, Trash2, Clock, ThumbsUp, Frown } from 'lucide-react';
+import { SmartWandIcon } from '../ui/CoachIcons';
 import { Project } from '../../types/projects';
 import { useAppContext } from '../../context/AppContext';
 
@@ -196,7 +197,7 @@ export const SessionTracker: React.FC<SessionTrackerProps> = ({ project, onSaveS
                       : 'bg-bg-secondary border-transparent text-text-secondary hover:bg-accent/10'
                   }`}
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <SmartWandIcon size={16} />
                   <span>{isAr ? "طفرة" : "Insight"}</span>
                 </button>
               </div>
