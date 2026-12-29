@@ -9,7 +9,7 @@ export const profileService = {
       .from('users')
       .select('id, email, name')
       .eq('id', userId)
-      .single();
+      .maybeSingle();
 
     if (userErr) return { data: null, error: userErr };
 
@@ -17,10 +17,10 @@ export const profileService = {
       .from('life_profiles')
       .select('wake_time, sleep_time, energy_peak')
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
     // If life_profile doesn't exist yet, user is not onboarded.
-    if (lifeErr) {
+    if (lifeErr || !lifeRow) {
       return {
         data: {
           name: userRow?.name ?? '',
@@ -393,19 +393,20 @@ export const planService = {
   }
 };
 
+// Unified on canonical table `chat_messages` (eliminating `messages` drift).
 export const messageService = {
   async getMessages(userId: string, limit = 50) {
     const { data, error } = await supabase
-      .from('messages')
+      .from('chat_messages')
       .select('*')
       .eq('user_id', userId)
-      .order('timestamp', { ascending: true })
+      .order('created_at', { ascending: true })
       .limit(limit);
     return { data, error };
   },
   async addMessage(message: any) {
     const { data, error } = await supabase
-      .from('messages')
+      .from('chat_messages')
       .insert(message)
       .select()
       .single();

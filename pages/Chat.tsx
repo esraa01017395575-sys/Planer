@@ -10,6 +10,7 @@ import {
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAppContext } from '../context/AppContext';
+import { authFetch } from '../lib/api';
 import { 
   useGetTasks, useGetHabits, useGetDailySchedule, useCreateTask,
   useCreateHabit,
@@ -152,17 +153,8 @@ EDGE FUNCTIONS & AI TOOLS:
         Today's Schedule: ${JSON.stringify(schedule?.map(s => ({ title: s.task?.title, time: s.start_time })))}
       `;
 
-      const { data: { user } } = await supabase.auth.getUser();
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
-      const response = await fetch('/api/chat', {
+      const response = await authFetch('/api/chat', {
         method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-user-id': user?.id || '',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
         body: JSON.stringify({
           prompt: "initiate_chat_welcome",
           systemInstruction: getSystemInstruction(),
@@ -292,10 +284,6 @@ EDGE FUNCTIONS & AI TOOLS:
       }
 
       // 3. Request Gemini API through backend proxy (or direct smart-explain edge API)
-      const { data: { user } } = await supabase.auth.getUser();
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      
       const isSmartExplain = userMessage.toLowerCase().includes('how to do it in best way:');
       
       let response;
@@ -303,26 +291,16 @@ EDGE FUNCTIONS & AI TOOLS:
         const match = userMessage.match(/how to do it in best way:\s*"(.*)"/i) || userMessage.match(/how to do it in best way:\s*(.*)/i);
         const taskTitle = match ? match[1] : userMessage;
 
-        response = await fetch('/api/smart-explain', {
+        response = await authFetch('/api/smart-explain', {
           method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-            'x-user-id': user?.id || '',
-            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-          },
           body: JSON.stringify({
             taskTitle: taskTitle.trim(),
             context
           })
         });
       } else {
-        response = await fetch('/api/chat', {
+        response = await authFetch('/api/chat', {
           method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-            'x-user-id': user?.id || '',
-            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-          },
           body: JSON.stringify({
             prompt: userMessage,
             systemInstruction: getSystemInstruction(),
@@ -334,15 +312,18 @@ EDGE FUNCTIONS & AI TOOLS:
       }
 
       let data: any = {};
+      const parsedBody = await response.json().catch(() => ({}));
       if (!response.ok) {
-        console.warn('Chat API response was not OK:', response.status);
+        console.warn('Chat API response was not OK:', response.status, parsedBody);
+        const detail = parsedBody?.error || `HTTP ${response.status}`;
         data = {
           text: language === 'ar'
-            ? 'أهلاً بيك يا بطل! 🌟 أنا معاك ومتابع تقدمك، حصل بطء بسيط في الشبكة لكن سجلت رسالتك. قولي تحب نركز على أنهي مهمة دلوقتي؟ 💪'
-            : 'Hello champion! 🌟 I am here with you, minor network delay occurred but I am right here. What task would you like to focus on now? 💪'
+            ? `تعذّر الحصول على رد من خدمة الذكاء الاصطناعي حالياً (${detail}).`
+            : `Could not get a response from the AI service right now (${detail}).`,
+          source: parsedBody?.source || 'provider_error',
         };
       } else {
-        data = await response.json();
+        data = parsedBody;
       }
       const aiResponse = data.text || (language === 'ar' ? 'عذراً، لم أستطع معالجة طلبك.' : 'Sorry, I could not process your request.');
       

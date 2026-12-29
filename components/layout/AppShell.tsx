@@ -140,6 +140,7 @@ const Sidebar = () => {
           return (
             <Link key={item.id} href={item.path}>
               <div
+                title={item.label}
                 className={`flex items-center gap-3.5 px-3 py-2 transition-all cursor-pointer group ${
                   isJournal ? 'rounded-2xl' : 'rounded-xl'
                 } ${
@@ -157,7 +158,7 @@ const Sidebar = () => {
                 <item.icon className={`w-5 h-5 flex-shrink-0 ${active && !isMood ? 'text-white' : 'group-hover:scale-105 transition-transform'}`} />
                 <AnimatePresence>
                   {isHovered && (
-                    <motion.span 
+                    <motion.span
                       initial={{ opacity: 0, x: -8 }}
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: -8 }}

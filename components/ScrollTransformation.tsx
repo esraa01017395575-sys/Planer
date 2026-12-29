@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Sparkles, Mail, Clock, MessageSquare, ListTodo, Flame, Brain, Hourglass, 
+  Mail, Clock, MessageSquare, ListTodo, Flame, Hourglass, 
   HelpCircle, CheckCircle2, ShieldCheck, Zap, Star 
 } from 'lucide-react';
+import { AccentStarIcon, CoachMarkIcon } from './ui/CoachIcons';
 
 interface ScrollTransformationProps {
   language: 'en' | 'ar';
@@ -221,7 +222,7 @@ export const ScrollTransformation: React.FC<ScrollTransformationProps> = ({ lang
                   exit={{ opacity: 0, y: 10 }}
                   className="px-3 py-1 rounded-full bg-accent/15 border border-accent/25 text-accent font-extrabold text-[10px] tracking-wider uppercase flex items-center gap-1.5"
                 >
-                  <Sparkles size={11} className="animate-spin-slow text-accent" />
+                  <AccentStarIcon size={11} className="animate-spin-slow text-accent" />
                   <span>{t.organizedBadge}</span>
                 </motion.div>
               )}
@@ -562,7 +563,7 @@ export const ScrollTransformation: React.FC<ScrollTransformationProps> = ({ lang
               className="p-3 rounded-2xl border bg-bg-secondary/40 backdrop-blur-md flex items-center gap-3 transition-colors duration-300"
             >
               <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/25 flex items-center justify-center flex-shrink-0">
-                <Brain className="text-indigo-400" size={17} />
+                <CoachMarkIcon className="text-indigo-400" size={17} />
               </div>
               <div className="flex-1 min-w-0">
                 <h4 className="font-bold text-xs text-text-primary flex items-center gap-1.5">

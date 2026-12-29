@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
+import { getPreferredFocusMinutes, pushSyncedPreferences } from '../lib/preferences';
 import {
   Play,
   Pause,
@@ -232,9 +233,7 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
   );
 
   // Customizable durations & behavior
-  const [focusMins, setFocusMins] = useState<number>(() =>
-    readStoredInt('pomodoroSessionLength', 25, 1, 180),
-  );
+  const [focusMins, setFocusMins] = useState<number>(() => getPreferredFocusMinutes());
   const [shortBreakMins, setShortBreakMins] = useState<number>(() =>
     readStoredInt('pomodoro_short_break', 5, 1, 60),
   );
@@ -273,6 +272,7 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
   const selectBgDesign = (id: BgDesignId) => {
     setBgDesign(id);
     localStorage.setItem('pomodoro_bg_design', id);
+    pushSyncedPreferences({ pomodoro_bg_design: id });
   };
 
   // Clean synthetic ambient audio controller
@@ -365,7 +365,7 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
 
       const { data, error } = await supabase
         .from('pomodoro_sessions')
-        .select('duration_minutes, duration_min, completed_at')
+        .select('duration_minutes, completed_at')
         .eq('user_id', user.id)
         .gte('completed_at', startOfWeek.toISOString());
 
@@ -378,7 +378,7 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
         let wMins = 0;
 
         data.forEach((row: any) => {
-          const mins = Number(row.duration_minutes ?? row.duration_min) || 0;
+          const mins = Number(row.duration_minutes) || 0;
           wMins += mins;
           if (row.completed_at && new Date(row.completed_at) >= todayStart) {
             tCount += 1;
@@ -500,7 +500,9 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
     if (next.focus !== undefined) {
       const val = Math.max(1, Math.min(180, Math.round(next.focus)));
       setFocusMins(val);
-      localStorage.setItem('pomodoroSessionLength', String(val));
+      localStorage.setItem('pomodoro_focus_minutes', String(val));
+      localStorage.removeItem('pomodoroSessionLength');
+      pushSyncedPreferences({ pomodoro_focus_minutes: val });
       if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'focus') {
         localStorage.removeItem('pomodoro_end_timestamp');
         setPomodoroTime(val * 60);
@@ -511,6 +513,7 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
       const val = Math.max(1, Math.min(60, Math.round(next.short)));
       setShortBreakMins(val);
       localStorage.setItem('pomodoro_short_break', String(val));
+      pushSyncedPreferences({ pomodoro_short_break: val });
       if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'short-break') {
         localStorage.removeItem('pomodoro_end_timestamp');
         setPomodoroTime(val * 60);
@@ -521,6 +524,7 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
       const val = Math.max(1, Math.min(90, Math.round(next.long)));
       setLongBreakMins(val);
       localStorage.setItem('pomodoro_long_break', String(val));
+      pushSyncedPreferences({ pomodoro_long_break: val });
       if (!isPomodoroRunning && pomodoroMode !== 'stopwatch' && currentPhase === 'long-break') {
         localStorage.removeItem('pomodoro_end_timestamp');
         setPomodoroTime(val * 60);
@@ -531,18 +535,22 @@ export const PomodoroPage = ({ params }: { params: { taskId: string } }) => {
       const val = Math.max(2, Math.min(12, Math.round(next.interval)));
       setLongBreakInterval(val);
       localStorage.setItem('pomodoro_long_interval', String(val));
+      pushSyncedPreferences({ pomodoro_long_interval: val });
     }
     if (next.autoBreaks !== undefined) {
       setAutoStartBreaks(next.autoBreaks);
       localStorage.setItem('pomodoro_auto_breaks', String(next.autoBreaks));
+      pushSyncedPreferences({ pomodoro_auto_breaks: next.autoBreaks });
     }
     if (next.autoFocus !== undefined) {
       setAutoStartFocus(next.autoFocus);
       localStorage.setItem('pomodoro_auto_focus', String(next.autoFocus));
+      pushSyncedPreferences({ pomodoro_auto_focus: next.autoFocus });
     }
     if (next.tick !== undefined) {
       setTickSoundEnabled(next.tick);
       localStorage.setItem('pomodoro_tick_enabled', String(next.tick));
+      pushSyncedPreferences({ pomodoro_tick_enabled: next.tick });
     }
   };
 

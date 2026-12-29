@@ -35,10 +35,8 @@ import {
   addDays,
   isSameDay,
 } from "date-fns";
-import { FullScreenPomodoro } from "../components/FullScreenPomodoro";
 import { TaskItemCard } from "../components/TaskItemCard";
 import { TaskFormSheet } from "../components/TaskFormSheet";
-import { MiniFloatingPomodoro } from "../components/MiniFloatingPomodoro";
 import { TaskHeader } from "../components/tasks/TaskHeader";
 
 const DroppableAny = Droppable as any;
@@ -63,13 +61,6 @@ export const Tasks = ({ currentUser }: any) => {
   const [view, setView] = useState<"kanban" | "calendar">("kanban");
   const [editingTask, setEditingTask] = useState<any>(null);
   const [isAdding, setIsAdding] = useState(false);
-  const [activePomodoro, setActivePomodoro] = useState<any>(null);
-  const [pomodoroTime, setPomodoroTime] = useState(25 * 60);
-  const [initialPomodoroTime, setInitialPomodoroTime] = useState(25 * 60);
-  const [isPomodoroRunning, setIsPomodoroRunning] = useState(false);
-  const [pomodoroPhase, setPomodoroPhase] = useState<"work" | "break">("work");
-  const [pomodoroCount, setPomodoroCount] = useState(0);
-  const { mutate: recordPomodoro } = useRecordPomodoroSession();
 
   const [projects, setProjects] = useState<any[]>([]);
 
@@ -104,10 +95,6 @@ export const Tasks = ({ currentUser }: any) => {
     return map;
   }, [projects]);
 
-  const [isPomodoroMinimized, setIsPomodoroMinimized] = useState(false);
-  const [isFullScreenPomodoroOpen, setIsFullScreenPomodoroOpen] =
-    useState(false);
-  const [pomodoroStartTask, setPomodoroStartTask] = useState<any>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [quickAddColumn, setQuickAddColumn] = useState<string | null>(null);
@@ -138,56 +125,6 @@ export const Tasks = ({ currentUser }: any) => {
       }
     }
   }, [tasksData]);
-
-  useEffect(() => {
-    let interval: any;
-    if (isPomodoroRunning && pomodoroTime > 0) {
-      interval = setInterval(() => {
-        setPomodoroTime((prev) => prev - 1);
-      }, 1000);
-    } else if (isPomodoroRunning && pomodoroTime === 0) {
-      if (pomodoroPhase === "work") {
-        const newCount = pomodoroCount + 1;
-        setPomodoroCount(newCount);
-        const isDeepWork = initialPomodoroTime >= 50 * 60;
-        const breakTime =
-          newCount % 4 === 0 ? (isDeepWork ? 20 : 15) : isDeepWork ? 10 : 5;
-
-        recordPomodoro({
-          task_id: activePomodoro?.id,
-          duration_minutes: Math.round(initialPomodoroTime / 60),
-        });
-        if ("Notification" in window && Notification.permission === "granted") {
-          new Notification("Focus Complete", { body: "Time for a break!" });
-        }
-
-        setPomodoroPhase("break");
-        setPomodoroTime(breakTime * 60);
-        addNotification(
-          `Work session complete! Take a ${breakTime} min break.`,
-          "success"
-        );
-      } else {
-        if ("Notification" in window && Notification.permission === "granted") {
-          new Notification("Break Complete", { body: "Ready to focus again?" });
-        }
-        setPomodoroPhase("work");
-        setPomodoroTime(initialPomodoroTime);
-        setIsPomodoroRunning(false);
-        addNotification("Break over! Back to work.", "success");
-      }
-    }
-    return () => clearInterval(interval);
-  }, [
-    isPomodoroRunning,
-    pomodoroTime,
-    pomodoroPhase,
-    pomodoroCount,
-    initialPomodoroTime,
-    activePomodoro,
-    addNotification,
-    recordPomodoro,
-  ]);
 
   const onDragEnd = (result: any) => {
     if (!result.destination) return;
@@ -624,18 +561,6 @@ export const Tasks = ({ currentUser }: any) => {
           </div>
         </DragDropContext>
 
-      {/* Mini Floating Pomodoro */}
-      <MiniFloatingPomodoro
-        activePomodoro={activePomodoro}
-        isPomodoroMinimized={isPomodoroMinimized}
-        pomodoroPhase={pomodoroPhase}
-        pomodoroTime={pomodoroTime}
-        isPomodoroRunning={isPomodoroRunning}
-        setIsPomodoroRunning={setIsPomodoroRunning}
-        setIsPomodoroMinimized={setIsPomodoroMinimized}
-        onClose={() => setActivePomodoro(null)}
-      />
-
       {/* Slide-out flyout Task Details & Edit Panel */}
       <AnimatePresence>
         {(isAdding || editingTask) && (
@@ -653,12 +578,6 @@ export const Tasks = ({ currentUser }: any) => {
           />
         )}
       </AnimatePresence>
-
-      <FullScreenPomodoro
-        isOpen={isFullScreenPomodoroOpen}
-        onClose={() => setIsFullScreenPomodoroOpen(false)}
-        initialTask={pomodoroStartTask}
-      />
     </div>
   );
 };

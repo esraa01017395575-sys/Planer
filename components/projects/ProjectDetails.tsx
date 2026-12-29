@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Edit3, Trash2, Globe, Github, Calendar, Layers, Clock, Activity, BrainCircuit, Loader2, Plus, Check } from 'lucide-react';
+import { ArrowLeft, Edit3, Trash2, Globe, Github, Calendar, Layers, Clock, Activity, Loader2, Plus, Check } from 'lucide-react';
+import { CoachMarkIcon } from '../ui/CoachIcons';
+import { authFetch } from '../../lib/api';
 import { Project, Session } from '../../types/projects';
 import { ProgressBar } from './ProgressBar';
 import { MilestoneTimeline } from './MilestoneTimeline';
@@ -78,24 +80,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({
     setLocation(`/projects/${projectId}/${tabUrl}`);
   };
 
-  const fetchWithAuth = async (url: string, init?: RequestInit) => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const headers = {
-        ...(init?.headers || {}),
-      } as Record<string, string>;
-      
-      if (user) {
-        headers['x-user-id'] = user.id;
-      }
-      return await fetch(url, {
-        ...init,
-        headers
-      });
-    } catch (e) {
-      return await fetch(url, init);
-    }
-  };
+  const fetchWithAuth = (url: string, init?: RequestInit) => authFetch(url, init);
 
   useEffect(() => {
     fetchProject();
@@ -777,7 +762,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({
           {activeTab !== 'ai' && (
             <div className="p-4 bg-accent/5 border border-accent/15 rounded-2xl flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <BrainCircuit className="w-4 h-4 text-accent" />
+                <CoachMarkIcon className="w-4 h-4 text-accent" />
                 <span className="text-xs font-bold text-text-primary">
                   {isAr ? 'مساعدة فورية من المرشد AI' : 'Instant help from AI Advisor'}
                 </span>

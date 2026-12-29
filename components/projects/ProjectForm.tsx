@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Save, BrainCircuit, X, Loader2, ArrowRight } from 'lucide-react';
-import { SmartWandIcon } from '../ui/CoachIcons';
+import { Save, X, Loader2, ArrowRight } from 'lucide-react';
+import { SmartWandIcon, CoachMarkIcon } from '../ui/CoachIcons';
+import { authFetch } from '../../lib/api';
 import { Project, ProjectMilestone } from '../../types/projects';
 import { useAppContext } from '../../context/AppContext';
 
@@ -58,13 +59,16 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
     setAiLoading(true);
 
     try {
-      const response = await fetch('/api/ai/estimate-project', {
+      const response = await authFetch('/api/ai/estimate-project', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, description })
       });
 
       const data = await response.json();
+      if (!response.ok) {
+        addNotification(data?.error || (isAr ? 'تعذّر تقدير المشروع بالذكاء الاصطناعي.' : 'Failed to estimate project via AI.'), 'error');
+        return;
+      }
       if (data) {
         setMilestones(data.milestones || []);
         setEstimatedHours(data.totalEstimatedHours || 20);
@@ -190,7 +194,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
             <div className="p-4 bg-accent/5 border border-accent/20 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
                 <h4 className="text-xs font-bold text-accent flex items-center gap-1.5">
-                  <BrainCircuit className="w-4 h-4 text-accent animate-pulse" />
+                  <CoachMarkIcon className="w-4 h-4 text-accent animate-pulse" />
                   {isAr ? 'تقدير وتقسيم ذكي للمهام من الذكاء الاصطناعي' : 'AI Intelligent Planning & Estimation'}
                 </h4>
                 <p className="text-[11px] text-text-secondary mt-1 max-w-md">

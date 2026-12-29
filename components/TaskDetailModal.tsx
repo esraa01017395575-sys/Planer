@@ -7,6 +7,7 @@ import {
 import { SmartWandIcon } from './ui/CoachIcons';
 import { useUpdateTask, useDeleteTask } from '../lib/hooks';
 import { useAppContext } from '../context/AppContext';
+import { authFetch } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
 type Priority = 'low' | 'medium' | 'high';
@@ -100,26 +101,18 @@ export function TaskDetailModal({ task, onClose, onUpdated, onStartPomodoro }: P
     // Link/rollover task manual hours change to project total hours if task has a project_id
     if (task.project_id && form.spent_min !== (task.spent_min || 0)) {
       const diffMins = form.spent_min - (task.spent_min || 0);
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        if (user) {
-          fetch(`/api/projects/${task.project_id}/sessions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-user-id': user.id
-            },
-            body: JSON.stringify({
-              title: language === 'ar' ? `تحديث يدوي لـ: ${form.title}` : `Manual update on: ${form.title}`,
-              description: language === 'ar' ? 'تعديل الوقت المنجز يدوياً من تفاصيل المهمة' : 'Manually edited spent minutes on task detail modal',
-              duration: diffMins,
-              tasksCompleted: form.status === 'done' ? [form.title] : [],
-              notes: `Manual log shift on: ${form.title}`,
-              mood: 'productive',
-              date: new Date().toISOString().split('T')[0]
-            })
-          }).catch(e => console.error("Error logging manual session difference:", e));
-        }
-      });
+      authFetch(`/api/projects/${task.project_id}/sessions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: language === 'ar' ? `تحديث يدوي لـ: ${form.title}` : `Manual update on: ${form.title}`,
+          description: language === 'ar' ? 'تعديل الوقت المنجز يدوياً من تفاصيل المهمة' : 'Manually edited spent minutes on task detail modal',
+          duration: diffMins,
+          tasksCompleted: form.status === 'done' ? [form.title] : [],
+          notes: `Manual log shift on: ${form.title}`,
+          mood: 'productive',
+          date: new Date().toISOString().split('T')[0]
+        })
+      }).catch(e => console.error("Error logging manual session difference:", e));
     }
 
     updateTask(

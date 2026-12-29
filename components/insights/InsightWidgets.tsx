@@ -18,6 +18,7 @@ import {
   Sun,
   Activity,
 } from 'lucide-react';
+import { AccentStarIcon } from '../ui/CoachIcons';
 
 export interface InsightPalette {
   surface: string;
@@ -394,7 +395,7 @@ export const ReadingInsightCard: React.FC<{
                     {book.title}
                   </span>
                   <div className="w-full space-y-1">
-                    <Sparkles className="w-3 h-3 mx-auto opacity-75" />
+                    <AccentStarIcon className="w-3 h-3 mx-auto opacity-75" />
                     <div className="h-1 w-full bg-black/15 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-white/85 rounded-full"

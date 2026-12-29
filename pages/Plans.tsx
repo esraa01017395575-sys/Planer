@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAppContext } from "../context/AppContext";
+import { authFetch } from "../lib/api";
 import { motion, AnimatePresence } from "framer-motion";
 import { AccentStarIcon, CoachMarkIcon } from "../components/ui/CoachIcons";
 import {
@@ -63,11 +64,7 @@ export const Plans = ({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const res = await fetch("/api/monthly-plans", {
-        headers: {
-          "x-user-id": user.id
-        }
-      });
+      const res = await authFetch("/api/monthly-plans");
       if (res.ok) {
         const data = await res.json();
         setMonthlyPlans(data);
@@ -85,12 +82,8 @@ export const Plans = ({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("No authenticated user found");
 
-      const res = await fetch("/api/monthly-plans/generate", {
+      const res = await authFetch("/api/monthly-plans/generate", {
         method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "x-user-id": user.id
-        },
         body: JSON.stringify({ month: monthStr })
       });
       if (res.ok) {
@@ -823,12 +816,8 @@ const PlanDetails = ({
         "info",
       );
 
-      const res = await fetch(`/api/goals/${goal.id}/generate-ai-plan`, {
+      const res = await authFetch(`/api/goals/${goal.id}/generate-ai-plan`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": goal.user_id,
-        },
         body: JSON.stringify({
           title: goal.title,
           description: goal.description,
@@ -1587,11 +1576,8 @@ const AddPlanForm = ({
 
     try {
       setGeneratingMilestones(true);
-      const res = await fetch("/api/goals/generate-milestones-ai", {
+      const res = await authFetch("/api/goals/generate-milestones-ai", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify({
           title: formData.title,
           description: formData.description,

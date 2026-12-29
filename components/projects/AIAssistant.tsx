@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { BrainCircuit, CheckSquare, ListTodo, AlertTriangle, Play, HelpCircle, AlertCircle, Loader2 } from 'lucide-react';
-import { SmartWandIcon } from '../ui/CoachIcons';
+import { CheckSquare, ListTodo, AlertTriangle, Play, HelpCircle, AlertCircle, Loader2 } from 'lucide-react';
+import { SmartWandIcon, CoachMarkIcon } from '../ui/CoachIcons';
+import { authFetch } from '../../lib/api';
 import { Project, ProjectMilestone } from '../../types/projects';
 import { useAppContext } from '../../context/AppContext';
 
@@ -32,9 +33,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
     setAnalysis(null);
 
     try {
-      const response = await fetch('/api/ai/analyze-project', {
+      const response = await authFetch('/api/ai/analyze-project', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectTitle: project.title,
           progress: project.progress,
@@ -44,7 +44,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
       });
 
       const resData = await response.json();
-      setAnalysis(resData);
+      if (response.ok) setAnalysis(resData);
     } catch (err) {
       console.error("AI Analysis flow error:", err);
     } finally {
@@ -66,9 +66,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
     }));
 
     try {
-      const response = await fetch('/api/ai/daily-plan', {
+      const response = await authFetch('/api/ai/daily-plan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           activeProjects: mappedProjects,
           availableHours: Number(availableHours) || 4
@@ -76,7 +75,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
       });
 
       const resData = await response.json();
-      setDailyPlan(resData);
+      if (response.ok) setDailyPlan(resData);
     } catch (err) {
       console.error("AI Prioritizer flow error:", err);
     } finally {
@@ -91,7 +90,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
         <div className="glass-card p-5 border-indigo-500/10 bg-indigo-500/5 hover:border-indigo-500/25 transition-all">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2.5">
-              <BrainCircuit className="w-5 h-5 text-accent animate-pulse" />
+              <CoachMarkIcon className="w-5 h-5 text-accent animate-pulse" />
               <div>
                 <h4 className="font-display font-bold text-sm text-text-primary">
                   {isAr ? 'المرشد المهني الذكي' : 'AI Career Advisor'}
@@ -215,7 +214,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <>
-                <BrainCircuit className="w-4 h-4" />
+                <CoachMarkIcon className="w-4 h-4" />
                 <span>{isAr ? 'وزع جهدي بذكاء' : 'Distribute my focus intelligently'}</span>
               </>
             )}

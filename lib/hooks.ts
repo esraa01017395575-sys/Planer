@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from './supabase';
+import { pushSyncedPreferences } from './preferences';
 import { useAppContext } from '../context/AppContext';
 
 const playCompleteSound = () => {
@@ -1649,6 +1650,7 @@ const writeLocalDailyTracker = (data: DailyTrackerData) => {
   try {
     localStorage.setItem(`mood_water_${data.date}`, String(data.water_glasses));
     localStorage.setItem('mood_water_goal', String(data.water_goal));
+    pushSyncedPreferences({ mood_water_goal: data.water_goal });
     localStorage.setItem(`mood_sleep_${data.date}`, String(data.sleep_hours));
     localStorage.setItem(`mood_checkin_${data.date}`, JSON.stringify({ mood: data.mood || '', energy: data.energy }));
   } catch {}

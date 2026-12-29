@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { format, addDays } from "date-fns";
 import { useAppContext } from "../context/AppContext";
+import { authFetch } from "../lib/api";
 import {
   useUpdateTask,
   useCreateTask,
@@ -108,9 +109,8 @@ export const TaskFormSheet: React.FC<TaskFormSheetProps> = ({
 
     setIsGeneratingSubtasks(true);
     try {
-      const response = await fetch("/api/chat", {
+      const response = await authFetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: `Generate a list of 3-5 clear, actionable subtasks for the task: "${title}". Return as a JSON array of strings. Language: ${
             language === "ar" ? "Arabic" : "English"

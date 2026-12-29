@@ -1,6 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../lib/supabase';
+import { authFetch } from '../lib/api';
+import {
+  getPreferredFocusMinutes,
+  normalizePomodoroStorage,
+  pullSyncedPreferences,
+  pushSyncedPreferences,
+} from '../lib/preferences';
 
 export type Theme = 'teal' | 'midnight' | 'aurora' | 'solar' | 'blush' | 'ocean' | 'lavender' | 'winter';
 export type Mode = 'dark' | 'light';
@@ -464,6 +471,34 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const setMode = (next: Mode) => setModeState(next);
   const setMoodPreset = (next: MoodPreset) => setMoodPresetState(next);
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem('language') as Language) || 'en');
+  const prefsHydratedRef = useRef(false);
+
+  // Normalize legacy Pomodoro localStorage keys once and hydrate synced preferences from Supabase
+  useEffect(() => {
+    normalizePomodoroStorage();
+    let mounted = true;
+    pullSyncedPreferences().then((remote) => {
+      if (!mounted) return;
+      if (remote) {
+        if (remote.theme && ['teal', 'midnight', 'aurora', 'solar', 'blush', 'ocean', 'lavender', 'winter'].includes(remote.theme)) {
+          setTheme(remote.theme as Theme);
+        }
+        if (remote.mode === 'light' || remote.mode === 'dark') {
+          setModeState(remote.mode);
+        }
+        if (remote.moodPreset && ['classic', 'mood-1', 'mood-2'].includes(remote.moodPreset)) {
+          setMoodPresetState(remote.moodPreset);
+        }
+        if (remote.language === 'ar' || remote.language === 'en') {
+          setLanguage(remote.language);
+        }
+      }
+      prefsHydratedRef.current = true;
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [confirmState, setConfirmState] = useState<{
     options: ConfirmOptions;
@@ -703,7 +738,7 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setPomodoroCount(newCount);
       setShowPomodoroEncouragement(true);
 
-      // Record Pomodoro Session inside DB (Support dual density compatibility query)
+      // Record canonical Pomodoro Session inside DB
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (user && activePomodoro) {
@@ -712,7 +747,6 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             user_id: user.id,
             task_id: activePomodoro.id,
             duration_minutes: durationMins,
-            duration_min: durationMins, // dual-column density
             completed: true,
             completed_at: new Date().toISOString()
           });
@@ -736,12 +770,8 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
           // NEW: Link/rollover task hours to project total hours if task has a project_id
           if (activePomodoro.project_id) {
-            await fetch(`/api/projects/${activePomodoro.project_id}/sessions`, {
+            await authFetch(`/api/projects/${activePomodoro.project_id}/sessions`, {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-user-id': user.id
-              },
               body: JSON.stringify({
                 title: language === 'ar' ? `جلسة تركيز بومودورو: ${activePomodoro.title}` : `Pomodoro Session: ${activePomodoro.title}`,
                 description: language === 'ar' ? 'تم إكمال جلسة تركيز كاملة بنجاح' : 'Completed focus session successfully',
@@ -784,8 +814,7 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     } else {
       setPomodoroPhase('focus');
-      const savedFocus = Number(localStorage.getItem('pomodoroSessionLength'));
-      const preferredLength = savedFocus >= 1 && savedFocus <= 180 ? savedFocus : 25;
+      const preferredLength = getPreferredFocusMinutes();
       const focusSecs = preferredLength * 60;
       const autoStartFocus = localStorage.getItem('pomodoro_auto_focus') === 'true';
       setPomodoroTime(focusSecs);
@@ -817,12 +846,11 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user && activePomodoro) {
-        // 1. Record Pomodoro session row linked to task
+        // 1. Record canonical Pomodoro session row linked to task
         await supabase.from('pomodoro_sessions').insert({
           user_id: user.id,
           task_id: activePomodoro.id,
           duration_minutes: durationMins,
-          duration_min: durationMins,
           completed: true,
           completed_at: new Date().toISOString()
         });
@@ -846,12 +874,8 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         // 2. Record workspace session linked to parent project for total spent hours tracking
         if (activePomodoro.project_id) {
-          await fetch(`/api/projects/${activePomodoro.project_id}/sessions`, {
+          await authFetch(`/api/projects/${activePomodoro.project_id}/sessions`, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-user-id': user.id
-            },
             body: JSON.stringify({
               title: language === 'ar' ? `ساعة توقيت: ${activePomodoro.title}` : `Stopwatch Timer: ${activePomodoro.title}`,
               description: language === 'ar' ? `جلسة عمل تتبع مستمرة مكتملة` : `Stopwatch focus tracking completed`,
@@ -955,7 +979,7 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
 
     // 2. Set timer constants
-    const preferredLength = localStorage.getItem('pomodoroSessionLength') === '50' ? 50 : 25;
+    const preferredLength = getPreferredFocusMinutes();
     setActivePomodoro(task);
     if (pomodoroMode === 'stopwatch') {
       setInitialPomodoroTime(0);
@@ -1373,6 +1397,7 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useEffect(() => {
     localStorage.setItem('theme', theme);
     document.documentElement.setAttribute('data-theme', theme);
+    if (prefsHydratedRef.current) pushSyncedPreferences({ theme });
   }, [theme]);
 
   useEffect(() => {
@@ -1390,12 +1415,14 @@ export const AppContextProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
     document.documentElement.setAttribute('data-mode', mode);
     document.documentElement.setAttribute('data-mood', moodPreset);
+    if (prefsHydratedRef.current) pushSyncedPreferences({ mode, moodPreset });
   }, [mode, moodPreset]);
 
   useEffect(() => {
     localStorage.setItem('language', language);
     document.documentElement.setAttribute('lang', language);
     document.documentElement.setAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
+    if (prefsHydratedRef.current) pushSyncedPreferences({ language });
   }, [language]);
 
   const toggleMode = () => setModeState(prev => (prev === 'dark' ? 'light' : 'dark'));

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { BrainCircuit, ThumbsUp, Frown, Clock, CalendarDays, Loader2 } from 'lucide-react';
-import { AccentStarIcon } from '../ui/CoachIcons';
-import { supabase } from '../../lib/supabase';
+import { ThumbsUp, Frown, Clock, CalendarDays, Loader2 } from 'lucide-react';
+import { AccentStarIcon, CoachMarkIcon } from '../ui/CoachIcons';
+import { authFetch } from '../../lib/api';
 import { useAppContext } from '../../context/AppContext';
 
 interface AnalyticsReport {
@@ -31,15 +31,7 @@ export const ProjectAnalytics: React.FC<ProjectAnalyticsProps> = ({ projectId })
     const fetchAnalytics = async () => {
       setLoading(true);
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json'
-        };
-        if (user) {
-          headers['x-user-id'] = user.id;
-        }
-
-        const res = await fetch(`/api/projects/${projectId}/analytics`, { headers });
+        const res = await authFetch(`/api/projects/${projectId}/analytics`);
         const report = await res.json();
         setData(report);
       } catch (err) {
@@ -66,7 +58,7 @@ export const ProjectAnalytics: React.FC<ProjectAnalyticsProps> = ({ projectId })
   if (!data || !data.recentVelocity || data.recentVelocity.length === 0) {
     return (
       <div className="bg-bg-secondary/30 rounded-2xl border border-border/10 p-8 text-center">
-        <BrainCircuit className="w-8 h-8 text-text-secondary mx-auto mb-2 opacity-30" />
+        <CoachMarkIcon className="w-8 h-8 text-text-secondary mx-auto mb-2 opacity-30" />
         <p className="text-sm font-medium text-text-secondary">
           {isAr ? "لا توجد تحليلات كافية بعد." : "Not enough analytics yet."}
         </p>

@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutGrid, Clock, ClipboardList, Target, Sparkles, Loader2, ArrowLeft, Lightbulb } from 'lucide-react';
+import { LayoutGrid, Clock, ClipboardList, Target, Loader2, ArrowLeft, Lightbulb } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { Project } from '../types/projects';
 import { ProjectGrid } from '../components/projects/ProjectGrid';
 import { ProjectDetails } from '../components/projects/ProjectDetails';
 import { ProjectForm } from '../components/projects/ProjectForm';
 import { useAppContext } from '../context/AppContext';
-import { supabase } from '../lib/supabase';
+import { authFetch } from '../lib/api';
 
 interface ProjectStats {
   totalProjects: number;
@@ -43,24 +43,7 @@ export const ProjectsPage: React.FC = () => {
     }
   }
 
-  const fetchWithAuth = async (url: string, init?: RequestInit) => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const headers = {
-        ...(init?.headers || {}),
-      } as Record<string, string>;
-      
-      if (user) {
-        headers['x-user-id'] = user.id;
-      }
-      return await fetch(url, {
-        ...init,
-        headers
-      });
-    } catch (e) {
-      return await fetch(url, init);
-    }
-  };
+  const fetchWithAuth = (url: string, init?: RequestInit) => authFetch(url, init);
 
   useEffect(() => {
     fetchData();

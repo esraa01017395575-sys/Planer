@@ -4,6 +4,7 @@ import { ar, enUS } from 'date-fns/locale';
 import { Flame, Sun, Sunset, Moon, CloudSun } from 'lucide-react';
 import { AccentStarIcon } from '../ui/CoachIcons';
 import { useAppContext } from '../../context/AppContext';
+import { pushSyncedPreferences } from '../../lib/preferences';
 
 export type SceneMode = 'morning' | 'afternoon' | 'evening' | 'night';
 
@@ -59,6 +60,7 @@ export const MoodHeroBanner: React.FC<MoodHeroBannerProps> = ({
   const handleSelectScene = (next: SceneMode) => {
     setManualScene(next);
     localStorage.setItem('mood_hero_scene', next);
+    pushSyncedPreferences({ mood_hero_scene: next });
   };
 
   const isDarkScene = scene === 'night';
